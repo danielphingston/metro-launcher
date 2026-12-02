@@ -1,7 +1,6 @@
 package io.github.danielphingston.metro.ui.settings
 
 import android.app.role.RoleManager
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -132,7 +131,8 @@ internal fun DefaultHomeSection(
         val started = intent != null && try {
             request.launch(intent)
             true
-        } catch (_: ActivityNotFoundException) {
+        } catch (_: RuntimeException) {
+            // No screen for the request (ActivityNotFoundException), or a phone that refuses to start it.
             false
         }
         // No request on this phone: the setting is the only way, so open it.

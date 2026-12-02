@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -92,6 +93,9 @@ data class ResolvedTile(
  */
 internal fun usedAppChild(i: Int, app: AppInfo, size: TileSize = TileSize.SMALL) =
     ResolvedTile(TileSpec(-(i + 1L), size, TileContent.App(app.key)), app, app.label)
+
+/** What start's most used apps tiles are drawn from: the reads, and the apps ranked for each mode in use. */
+private data class UsedAppsRanking(val usage: UsageSnapshot, val history: HistoryData, val byMode: Map<UsedAppsMode, List<AppInfo>>)
 
 /** The app list's used apps group: which [mode] it shows, and its [apps] (none while it is off). */
 data class UsedAppsGroup(val mode: UsedAppsMode, val apps: List<AppInfo>) {
@@ -188,19 +192,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** The saved assistant choice (null: never chose); a change re-resolves the assistant tile. */
     private val assistantStored: Flow<String?> = metro.settings.settings.map { it.assistant }.distinctUntilChanged()
 
-    private val ownSerial: Long get() = UserSerials.of(getApplication(), android.os.Process.myUserHandle())
+    /** This profile's serial; it never changes while the process lives. */
+    private val ownSerial: Long by lazy { UserSerials.of(getApplication(), android.os.Process.myUserHandle()) }
 
     /**
-     * What the most used apps tiles rank by: usage and Metro's launch records. Null while start has
-     * no such tile, so a launch or a search then never redraws start.
+     * Metro's launch records, all the used apps rankings read from the history: a search or a
+     * "search in" pick changes nothing here, so it never re-ranks or redraws start.
      */
-    private val usedAppsInput: Flow<Pair<UsageSnapshot, HistoryData>?> = metro.tiles.tiles
-        .map { specs -> specs.orEmpty().any { it.content is TileContent.UsedApps } }
+    private val launchRecords: Flow<HistoryData> = metro.searchHistory.data
+        .map { HistoryData(launchCounts = it.launchCounts, lastLaunched = it.lastLaunched) }
         .distinctUntilChanged()
-        .flatMapLatest { has -> if (has) combine(metro.appUsage.snapshot, metro.searchHistory.data, ::Pair) else flowOf(null) }
+
+    /**
+     * Start's most used apps tiles' apps, ranked once per mode in use and off the main thread (a
+     * launch re-ranks them while its animation runs). Null while start has no such tile.
+     */
+    private val usedAppsRanked: Flow<UsedAppsRanking?> = metro.tiles.tiles
+        .map { specs -> specs.orEmpty().mapNotNullTo(HashSet()) { (it.content as? TileContent.UsedApps)?.mode } }
+        .distinctUntilChanged()
+        .flatMapLatest { modes ->
+            if (modes.isEmpty()) {
+                flowOf(null)
+            } else {
+                combine(metro.apps.apps, metro.appUsage.snapshot, launchRecords) { apps, usage, history ->
+                    val own = getApplication<Application>().packageName
+                    UsedAppsRanking(usage, history, modes.associateWith { UsedAppsRules.rank(it, apps.orEmpty(), usage, history, ownSerial, own, UsedAppsRules.MAX_APPS) })
+                }.flowOn(Dispatchers.Default)
+            }
+        }
 
     /** Null while loading, so the start screen can tell "empty" from "not ready yet". */
-    val tiles: StateFlow<List<ResolvedTile>?> = combine(metro.tiles.tiles, metro.apps.apps, assistantStored, metro.layouts.layouts, usedAppsInput) { specs, apps, assistantSetting, layouts, used ->
+    val tiles: StateFlow<List<ResolvedTile>?> = combine(metro.tiles.tiles, metro.apps.apps, assistantStored, metro.layouts.layouts, usedAppsRanked) { specs, apps, assistantSetting, layouts, used ->
         if (specs == null || apps == null) return@combine null
         val byKey = apps.associateBy { it.key }
         // An app update can rename its launcher activity; fall back to the package's main entry.
@@ -238,15 +260,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             is TileContent.Feed -> ResolvedTile(spec, null, FeedAddress.label(c.urls))
             is TileContent.LayoutSwitch -> ResolvedTile(spec, null, LayoutSwitchTiles.label(c, layouts))
             is TileContent.UsedApps -> {
-                val usage = used?.first ?: UsageSnapshot()
-                val history = used?.second ?: HistoryData()
-                // Ranked from the installed apps only: a removed, disabled or work-profile-gone app is not there to show.
-                val ranked = UsedAppsRules.rank(c.mode, apps, usage, history, ownSerial, application.packageName, UsedAppsRules.MAX_APPS)
+                val usage = used?.usage ?: UsageSnapshot()
+                val history = used?.history ?: HistoryData()
+                // Ranked from the installed apps only (a removed, disabled or work-profile-gone app is
+                // not there to show), as they are now: the ranking may be a moment behind the app list.
+                val ranked = used?.byMode?.get(c.mode).orEmpty().mapNotNull { byKey[it.key] }
                 val sizes = if (c.grow) grownSizes(spec, ranked, usage, history) else ranked.map { TileSize.SMALL }
                 ResolvedTile(spec, null, ToolLabels.label(c), ranked.mapIndexed { i, app -> usedAppChild(i, app, sizes[i]) })
             }
             is TileContent.Tool -> ResolvedTile(spec, null, ToolLabels.label(c))
         }
+        // Icon sizes of tiles that are gone are not needed again.
+        grownBefore.keys.retainAll(specs.mapTo(HashSet()) { it.id })
         specs.mapNotNull(::resolve)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -333,12 +358,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (mode == null) {
                 flowOf(UsedAppsGroup.NONE)
             } else {
-                combine(metro.apps.apps, metro.appUsage.snapshot, metro.searchHistory.data) { apps, usage, history ->
+                // Ranked off the main thread: a launch re-ranks it while its animation runs.
+                combine(metro.apps.apps, metro.appUsage.snapshot, launchRecords) { apps, usage, history ->
                     UsedAppsGroup(
                         mode,
                         UsedAppsRules.rank(mode, apps.orEmpty(), usage, history, ownSerial, getApplication<Application>().packageName, UsedAppsRules.GROUP_COUNT),
                     )
-                }
+                }.flowOn(Dispatchers.Default)
             }
         }
         .distinctUntilChanged()

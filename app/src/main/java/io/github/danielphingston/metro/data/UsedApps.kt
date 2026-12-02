@@ -236,26 +236,36 @@ object UsedAppsRules {
         limit: Int,
     ): List<AppInfo> {
         if (limit <= 0) return emptyList()
-        fun used(app: AppInfo): UsageEntry? =
-            if (usage.access && app.key.userSerial == ownSerial) usage.byPackage[app.key.packageName] else null
-        fun launches(app: AppInfo) = history.launchCounts[app.key.serialize()] ?: 0
-        fun lastOf(app: AppInfo) = maxOf(used(app)?.lastUsed ?: 0L, history.lastLaunched[app.key.serialize()] ?: 0L)
-        val candidates = apps.filter { it.key.packageName != ownPackage }
+        // Each app's standing is worked out once, not on every comparison of the sort: this runs on
+        // every launch while a tile or the app list group shows used apps.
+        val scored = apps.mapNotNull { app ->
+            if (app.key.packageName == ownPackage) return@mapNotNull null
+            val used = if (usage.access && app.key.userSerial == ownSerial) usage.byPackage[app.key.packageName] else null
+            val key = app.key.serialize()
+            val launches = history.launchCounts[key] ?: 0
+            val last = maxOf(used?.lastUsed ?: 0L, history.lastLaunched[key] ?: 0L)
+            Standing(app, used?.foregroundMs ?: 0L, launches, last)
+        }
         val ranked = when (mode) {
-            UsedAppsMode.MOST_USED -> candidates
-                .filter { (used(it)?.foregroundMs ?: 0L) > 0 || launches(it) > 0 || lastOf(it) > 0 }
+            UsedAppsMode.MOST_USED -> scored
+                .filter { it.foregroundMs > 0 || it.launches > 0 || it.last > 0 }
                 .sortedWith(
-                    compareByDescending<AppInfo> { used(it)?.foregroundMs ?: 0L }
-                        .thenByDescending { launches(it) }
-                        .thenByDescending { lastOf(it) }
-                        .thenBy { it.label.lowercase() },
+                    compareByDescending<Standing> { it.foregroundMs }
+                        .thenByDescending { it.launches }
+                        .thenByDescending { it.last }
+                        .thenBy { it.name },
                 )
-            UsedAppsMode.RECENT -> candidates
-                .filter { lastOf(it) > 0 }
-                .sortedWith(compareByDescending<AppInfo> { lastOf(it) }.thenBy { it.label.lowercase() })
+            UsedAppsMode.RECENT -> scored
+                .filter { it.last > 0 }
+                .sortedWith(compareByDescending<Standing> { it.last }.thenBy { it.name })
         }
         // An app with two launcher entries has one usage: it shows once, as its best-ranked entry.
-        return ranked.distinctBy { it.key.packageName to it.key.userSerial }.take(limit)
+        return ranked.asSequence().map { it.app }.distinctBy { it.key.packageName to it.key.userSerial }.take(limit).toList()
+    }
+
+    /** One app's use, for [rank]: time in front, launches from Metro, last use, and its name for ties. */
+    private class Standing(val app: AppInfo, val foregroundMs: Long, val launches: Int, val last: Long) {
+        val name: String = app.label.lowercase()
     }
 
     /** How many apps setup offers to pin across the top of start. */

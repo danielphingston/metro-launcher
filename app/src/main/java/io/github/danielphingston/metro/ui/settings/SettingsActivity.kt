@@ -103,6 +103,8 @@ class SettingsActivity : ComponentActivity() {
                 // A store that can't be read leaves settings as they open, never a crash.
                 val pending = try {
                     Onboarding.pending(this@SettingsActivity, repository)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     false
                 }

@@ -682,9 +682,11 @@ fun StartScreen(
                 else -> Unit
             }
         }
-        // A folder that was unpinned or dissolved while open no longer has anything to show.
-        LaunchedEffect(openFolder, loadedTiles) {
-            if (loadedTiles != null && openFolder == null) state.openFolderId = null
+        // A folder that was unpinned or dissolved while open no longer has anything to show, nor does
+        // a most used apps tile once everything fits on it: closed, so its plus opens it afresh later.
+        val usedAppsEmpty = openFolder?.spec?.content is TileContent.UsedApps && openUsedApps.isEmpty()
+        LaunchedEffect(openFolder, loadedTiles, usedAppsEmpty) {
+            if (loadedTiles != null && (openFolder == null || usedAppsEmpty)) state.openFolderId = null
         }
         // Opening a folder near the bottom scrolls its children into view.
         LaunchedEffect(openFolder?.spec?.id) {
