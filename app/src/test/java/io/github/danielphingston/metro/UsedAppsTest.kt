@@ -556,6 +556,8 @@ class UsedAppsTest {
     fun theAppDrawerHandsOverToSetupUntilItHasRun() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val settings = SettingsRepository(context)
+        // The store outlives a test in this process: start from a fresh install's.
+        context.metroDataStore.edit { it.clear() }
         // A fresh install: nothing saved yet, so the drawer's entry opens setup.
         assertTrue(Onboarding.pending(context, settings))
         // An existing install (a saved layout, no flag) opens settings.

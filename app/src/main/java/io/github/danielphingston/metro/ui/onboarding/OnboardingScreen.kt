@@ -53,6 +53,7 @@ import io.github.danielphingston.metro.ui.settings.TileTransparencySlider
 import io.github.danielphingston.metro.ui.settings.AccentGrid
 import io.github.danielphingston.metro.ui.settings.NOTIFICATION_DISCLOSURE
 import io.github.danielphingston.metro.ui.settings.RestoreFromBackupButton
+import io.github.danielphingston.metro.ui.settings.DefaultHome
 import io.github.danielphingston.metro.ui.settings.DefaultHomeSection
 import io.github.danielphingston.metro.ui.settings.rememberOnResume
 import io.github.danielphingston.metro.ui.theme.Metro
@@ -62,9 +63,12 @@ import kotlinx.coroutines.launch
 
 /**
  * The first-run setup: a full-screen overlay above the launcher, one step per page. Back goes to
- * the previous step and never leaves it; every step can be skipped and the last is "done", and both
- * end through [onFinish]: with hints on start after "done", without after skipping or restoring a
- * backup. It is not a separate activity, so Home leaves it where it is.
+ * the previous step and never leaves it. Skip jumps to the last step, making Metro the home app,
+ * never past it; that step ends the setup through [onFinish] with "done" (or "not now" while Metro
+ * isn't home), or once the system's request has made Metro home. Hints show on start after the
+ * steps were walked, not after a skip or a restored backup. Before the home request goes up the
+ * setup is stored as finished ([onSaveBeforeHomeAsk]), because becoming home can restart the
+ * launcher. It is not a separate activity, so Home leaves it where it is.
  */
 @Composable
 internal fun OnboardingScreen(
@@ -72,6 +76,8 @@ internal fun OnboardingScreen(
     onFinish: (withHints: Boolean) -> Unit,
     /** Where the setup opens; the first step, except for screenshots of the others. */
     initialStep: OnboardingStep = OnboardingStep.WELCOME,
+    /** Stores the setup as finished, keeping it up, just before the home request goes up. */
+    onSaveBeforeHomeAsk: suspend (withHints: Boolean) -> Unit = {},
 ) {
     val colors = Metro.colors
     val context = LocalContext.current
@@ -82,6 +88,9 @@ internal fun OnboardingScreen(
     // The user's own tiles, for the grid step's preview.
     val tiles by (app?.tiles?.tiles ?: remember { MutableStateFlow(null) }).collectAsState()
     var stepIndex by rememberSaveable { mutableIntStateOf(initialStep.ordinal) }
+    // Skipped to the last step: the user knows their way around, so no hints on start after.
+    var skipped by rememberSaveable { mutableStateOf(false) }
+    val isHome = rememberOnResume { DefaultHome.isHome(context) }
     val step = OnboardingStep.entries[stepIndex.coerceIn(0, OnboardingStep.entries.lastIndex)]
     val scroll = rememberScrollState()
 
@@ -118,15 +127,25 @@ internal fun OnboardingScreen(
                 OnboardingStep.LOOK -> LookStep(settings, repository)
                 OnboardingStep.BACKGROUND -> BackgroundStep(settings, repository)
                 OnboardingStep.GRID -> StartGridStep(settings, repository, tiles.orEmpty())
-                OnboardingStep.DONE -> DoneStep()
+                OnboardingStep.HOME -> HomeStep(
+                    beforeAsk = { onSaveBeforeHomeAsk(!skipped) },
+                    onHome = { onFinish(!skipped) },
+                )
             }
             Spacer(Modifier.height(16.dp))
         }
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (step.isLast) {
-                MetroButton("done", onClick = { onFinish(true) }, modifier = Modifier.weight(1f))
+                MetroButton(if (isHome) "done" else "not now", onClick = { onFinish(!skipped) }, modifier = Modifier.weight(1f))
             } else {
-                MetroButton("skip", onClick = { onFinish(false) }, modifier = Modifier.weight(1f))
+                MetroButton(
+                    "skip",
+                    onClick = {
+                        skipped = true
+                        go(OnboardingStep.HOME)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
                 MetroButton("next", onClick = { go(step.next) }, modifier = Modifier.weight(1f))
             }
         }
@@ -140,7 +159,7 @@ private fun titleOf(step: OnboardingStep) = when (step) {
     OnboardingStep.LOOK -> "your look"
     OnboardingStep.BACKGROUND -> "background"
     OnboardingStep.GRID -> "your start"
-    OnboardingStep.DONE -> "all set"
+    OnboardingStep.HOME -> "make it home"
 }
 
 @Composable
@@ -284,12 +303,31 @@ internal fun BackgroundStep(settings: LauncherSettings, repository: SettingsRepo
     }
 }
 
+/**
+ * The last step: make Metro the home app. The system's request goes up only on a tap, after
+ * [beforeAsk] has stored the setup as finished; once it makes Metro home, [onHome] ends the setup.
+ */
 @Composable
-private fun DoneStep() {
+private fun HomeStep(beforeAsk: suspend () -> Unit, onHome: () -> Unit) {
+    val context = LocalContext.current
     val colors = Metro.colors
+    val isHome = rememberOnResume { DefaultHome.isHome(context) }
     MetroText("Your start screen is ready. Short tips will show on it as you go.", MetroType.body, color = colors.foreground)
     Spacer(Modifier.height(12.dp))
     MetroText("You can run this setup again from settings, about.", MetroType.caption, color = colors.subtle)
-    // Last, and only on a tap: the system's request never goes up by itself.
-    DefaultHomeSection("set as default home app", header = { Spacer(Modifier.height(24.dp)) })
+    if (isHome) {
+        Spacer(Modifier.height(24.dp))
+        MetroText("✓ Metro is your home app", MetroType.body, color = colors.accent)
+    } else {
+        DefaultHomeSection(
+            "set as default home app",
+            header = { Spacer(Modifier.height(24.dp)) },
+            footer = {
+                Spacer(Modifier.height(10.dp))
+                MetroText("Not now keeps your current home app. Settings has this at the top.", MetroType.caption, color = colors.subtle)
+            },
+            beforeAsk = beforeAsk,
+            onResult = { home -> if (home) onHome() },
+        )
+    }
 }

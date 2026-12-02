@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -24,6 +26,7 @@ import io.github.danielphingston.metro.ui.components.MetroButton
 import io.github.danielphingston.metro.ui.components.MetroText
 import io.github.danielphingston.metro.ui.theme.Metro
 import io.github.danielphingston.metro.ui.theme.MetroType
+import kotlinx.coroutines.launch
 
 /** Where making Metro the default home app stands. */
 internal enum class HomeStep {
@@ -97,7 +100,9 @@ internal object DefaultHome {
  * The "set as default home app" ask, for the settings menu, setup and Settings > About: the
  * system's request first, then the home app setting when that request didn't make Metro the home
  * app. Shows nothing once Metro is home. [askLabel] is the first button's words. The request goes
- * up only when the button is tapped, never by itself.
+ * up only when the button is tapped, never by itself. [beforeAsk] runs first and is waited for
+ * (setup saves itself as finished there, since becoming home can restart the launcher), and
+ * [onResult] hears whether Metro is home once the request comes back.
  *
  * The request is started for a result from this screen's activity: the system needs the calling
  * app, which only a for-result start gives it.
@@ -107,16 +112,22 @@ internal fun DefaultHomeSection(
     askLabel: String,
     header: @Composable () -> Unit = {},
     footer: @Composable () -> Unit = {},
+    beforeAsk: (suspend () -> Unit)? = null,
+    onResult: (isHome: Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val isHome = rememberOnResume { DefaultHome.isHome(context) }
     val current = rememberOnResume { DefaultHome.currentHomeName(context) }
     var askedWithoutEffect by rememberSaveable { mutableStateOf(false) }
+    val currentOnResult by rememberUpdatedState(onResult)
     val request = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        askedWithoutEffect = !DefaultHome.isHome(context)
+        val home = DefaultHome.isHome(context)
+        askedWithoutEffect = !home
+        currentOnResult(home)
     }
+    val scope = rememberCoroutineScope()
     val step = DefaultHomeRules.step(isHome, DefaultHome.canAsk(context), askedWithoutEffect)
-    val ask = {
+    val launch = {
         val intent = DefaultHome.requestIntent(context)
         val started = intent != null && try {
             request.launch(intent)
@@ -129,6 +140,10 @@ internal fun DefaultHomeSection(
             askedWithoutEffect = true
             DefaultHome.openSettings(context)
         }
+    }
+    val ask: () -> Unit = {
+        val before = beforeAsk
+        if (before == null) launch() else scope.launch { before(); launch() }
     }
     if (step == HomeStep.DONE) return
     header()

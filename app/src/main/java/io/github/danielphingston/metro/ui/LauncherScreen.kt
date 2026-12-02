@@ -364,7 +364,7 @@ fun LauncherScreen(viewModel: LauncherViewModel) {
                 }
                 CoachMark.next(coachMarks, signals.place)?.let { hint -> CoachMarkBar(hint) { viewModel.coachMarkSeen(hint) } }
             }
-            if (onboarding) OnboardingScreen(settings, viewModel.onboarding::finish)
+            if (onboarding) OnboardingScreen(settings, viewModel.onboarding::finish, onSaveBeforeHomeAsk = viewModel.onboarding::saveBeforeHomeAsk)
         }
     }
 }
