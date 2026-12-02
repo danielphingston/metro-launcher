@@ -1,7 +1,6 @@
 package io.github.danielphingston.metro.ui.settings
 
 import android.Manifest
-import android.app.role.RoleManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -33,6 +32,7 @@ import io.github.danielphingston.metro.data.ScrubberHighlight
 import io.github.danielphingston.metro.data.ScrubberHighlightPosition
 import io.github.danielphingston.metro.data.SettingsRepository
 import io.github.danielphingston.metro.data.ThemeMode
+import io.github.danielphingston.metro.data.UsageAccess
 import io.github.danielphingston.metro.live.CalendarSource
 import io.github.danielphingston.metro.live.NotificationAccess
 import io.github.danielphingston.metro.ui.LARGE_SCREEN_DP
@@ -126,9 +126,27 @@ private fun PaddingSlider(side: String, value: Int, range: IntRange, onSave: sus
 }
 
 @Composable
-internal fun AppListPage(settings: LauncherSettings, repository: SettingsRepository) {
+internal fun AppListPage(settings: LauncherSettings, repository: SettingsRepository, usageAccess: Boolean? = null) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val usageGranted = usageAccess ?: rememberOnResume { UsageAccess.isGranted(context) }
     Spacer(Modifier.height(36.dp))
+    MetroToggle(
+        "Most used apps on top",
+        settings.appListMostUsed,
+        { scope.launch { repository.setAppListMostUsed(it) } },
+        description = if (usageGranted) {
+            "Your five most used apps of the last week, above the list"
+        } else {
+            "Your five most opened apps, above the list. Without usage access only apps opened from Metro count"
+        },
+        modifier = Modifier.settingAnchor("app_list_most_used"),
+    )
+    if (settings.appListMostUsed && !usageGranted) {
+        Spacer(Modifier.height(8.dp))
+        MetroButton("turn on usage access", onClick = { UsageAccess.open(context) })
+    }
+    Spacer(Modifier.height(10.dp))
     MetroToggle(
         "Plain icons in app list",
         settings.appListPlainIcons,
@@ -265,22 +283,7 @@ internal fun AboutPage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = Metro.colors
-    val roleManager = remember { context.getSystemService(RoleManager::class.java) }
-    val isDefaultHome = rememberOnResume { roleManager.isRoleHeld(RoleManager.ROLE_HOME) }
-    val homeRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-
-    if (!isDefaultHome) {
-        Section("default home app", anchor = "default_home")
-        MetroText(
-            "Make Metro your home screen so the home button opens your start screen.",
-            MetroType.caption,
-            color = colors.subtle,
-        )
-        Spacer(Modifier.height(10.dp))
-        MetroButton("set as default", onClick = {
-            homeRequest.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
-        })
-    }
+    DefaultHomeSection("set as default", header = { Section("default home app", anchor = "default_home") })
 
     Section("battery", anchor = "battery")
     MetroText(

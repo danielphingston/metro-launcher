@@ -131,7 +131,7 @@ internal fun <T> rememberOnResume(read: () -> T): T {
  */
 internal enum class SettingsPage(val title: String, val summary: String, val parent: SettingsPage? = null, val plus: Boolean = false) {
     START("start", "layouts, tiles per row, padding, background, tile colour"),
-    APP_LIST("app list", "plain icons, scrubber highlight and position"),
+    APP_LIST("app list", "most used apps, plain icons, scrubber highlight and position"),
     SEARCH("search", "search engine, pull distance, smart search"),
     APPEARANCE("appearance", "theme, accent colour, themed icons, icon pack"),
     ANIMATIONS("animations", "launch animation, speed, tilt, live tile flips"),

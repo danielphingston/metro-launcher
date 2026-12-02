@@ -1,9 +1,6 @@
 package io.github.danielphingston.metro.ui.onboarding
 
-import android.app.role.RoleManager
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -47,6 +44,7 @@ import io.github.danielphingston.metro.ui.settings.TileTransparencySlider
 import io.github.danielphingston.metro.ui.settings.AccentGrid
 import io.github.danielphingston.metro.ui.settings.NOTIFICATION_DISCLOSURE
 import io.github.danielphingston.metro.ui.settings.RestoreFromBackupButton
+import io.github.danielphingston.metro.ui.settings.DefaultHomeSection
 import io.github.danielphingston.metro.ui.settings.rememberOnResume
 import io.github.danielphingston.metro.ui.theme.Metro
 import io.github.danielphingston.metro.ui.theme.MetroType
@@ -138,9 +136,6 @@ private fun titleOf(step: OnboardingStep) = when (step) {
 private fun WelcomeStep(onRestored: () -> Unit) {
     val context = LocalContext.current
     val colors = Metro.colors
-    val roleManager = remember { context.getSystemService(RoleManager::class.java) }
-    val isDefaultHome = rememberOnResume { roleManager?.isRoleHeld(RoleManager.ROLE_HOME) == true }
-    val homeRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
     MetroText(
         "Metro puts your apps on a start screen of tiles that come alive with your notifications, " +
@@ -149,18 +144,7 @@ private fun WelcomeStep(onRestored: () -> Unit) {
     )
     Spacer(Modifier.height(12.dp))
     MetroText("A few quick choices and you are ready. You can change all of them later in settings.", MetroType.caption, color = colors.subtle)
-    if (roleManager != null && !isDefaultHome) {
-        Spacer(Modifier.height(24.dp))
-        MetroText(
-            "Make Metro your home screen so the home button opens your start screen.",
-            MetroType.caption,
-            color = colors.subtle,
-        )
-        Spacer(Modifier.height(10.dp))
-        MetroButton("set as default home app", onClick = {
-            homeRequest.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
-        })
-    }
+    DefaultHomeSection("set as default home app", header = { Spacer(Modifier.height(24.dp)) })
     Spacer(Modifier.height(24.dp))
     MetroText("Moving from another phone? Bring your tiles and settings back from a backup.", MetroType.caption, color = colors.subtle)
     Spacer(Modifier.height(10.dp))

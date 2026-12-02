@@ -1,6 +1,7 @@
 package io.github.danielphingston.metro.ui.start
 
 import android.os.SystemClock
+import io.github.danielphingston.metro.data.AppInfo
 import io.github.danielphingston.metro.data.LayoutShortcuts
 import io.github.danielphingston.metro.data.StartEdit
 import io.github.danielphingston.metro.data.TileLooks
@@ -154,6 +155,7 @@ import io.github.danielphingston.metro.ui.tiles.LayoutSwitchTile
 import io.github.danielphingston.metro.ui.tiles.LayoutSwitchTiles
 import io.github.danielphingston.metro.ui.tiles.widgetCustomActions
 import io.github.danielphingston.metro.ui.tiles.ToolFace
+import io.github.danielphingston.metro.ui.tiles.UsedAppsTile
 import io.github.danielphingston.metro.ui.tiles.ToolTaps
 import io.github.danielphingston.metro.ui.tiles.canWriteOnTile
 import androidx.compose.ui.input.pointer.PointerType
@@ -782,6 +784,7 @@ fun StartScreen(
             onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
             onDoubleTap = if (ToolTaps.hasDoubleTap(tile.spec.content)) ({ ToolTaps.undo(view, tile.spec.id, viewModel::updateTool) }) else null,
             onNoteTick = if (tile.spec.content is TileContent.Notes) ({ i -> tickNote(tile.spec.id, i) }) else null,
+            onOpenApp = if (tile.spec.content is TileContent.UsedApps) ({ app, bounds -> launcher.launch(app, bounds) }) else null,
             appearFrom = appearFrom,
             onRemoveFromFolder = onRemoveFromFolder,
             onDragMove = onDragMove,
@@ -1228,6 +1231,8 @@ internal fun TileHost(
     onDoubleTap: (() -> Unit)? = null,
     /** Ticks a notes item shown on the tile, by its index. */
     onNoteTick: ((Int) -> Unit)? = null,
+    /** Opens an app from its icon on a most used apps tile. */
+    onOpenApp: ((AppInfo, Rect?) -> Unit)? = null,
     onDragMove: () -> Unit = {},
     /** Where a folder's child slides out from when the folder opens. */
     appearFrom: IntOffset? = null,
@@ -1464,6 +1469,7 @@ internal fun TileHost(
                 editing = state.editing || state.grouping,
                 onWidgetLongPress = { onLongPress(); state.select(id) },
                 onNoteTick = onNoteTick,
+                onOpenApp = onOpenApp,
             )
         }
         if (groupAnchor) Box(Modifier.fillMaxSize().border(2.dp, Metro.colors.foreground))
@@ -1604,6 +1610,7 @@ private fun TileBody(
     editing: Boolean,
     onWidgetLongPress: () -> Unit,
     onNoteTick: ((Int) -> Unit)? = null,
+    onOpenApp: ((AppInfo, Rect?) -> Unit)? = null,
 ) {
     when (tile.spec.content) {
         is TileContent.App -> tile.app?.let {
@@ -1628,6 +1635,7 @@ private fun TileBody(
             FeedTile(tile, tile.spec.content.urls, cell, flipped, unlocked)
         }
         is TileContent.LayoutSwitch -> LayoutSwitchTile(tile, cell)
+        is TileContent.UsedApps -> UsedAppsTile(tile, cell, icons, monochromeIcons, onOpenApp.takeIf { !editing })
         is TileContent.Tool -> ToolFace(tile, rememberTileMetrics(cell), icons, folderOpen, onNoteTick.takeIf { !editing })
     }
 }

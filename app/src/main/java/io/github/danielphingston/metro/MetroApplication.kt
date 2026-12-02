@@ -14,6 +14,9 @@ import io.github.danielphingston.metro.data.CrashLog
 import io.github.danielphingston.metro.data.IconCache
 import io.github.danielphingston.metro.data.Purchases
 import io.github.danielphingston.metro.data.SearchHistory
+import io.github.danielphingston.metro.data.AndroidUsageSource
+import io.github.danielphingston.metro.data.AppUsage
+import io.github.danielphingston.metro.data.PrefsUsageStore
 import io.github.danielphingston.metro.data.SettingsRepository
 import io.github.danielphingston.metro.data.StartLayoutRepository
 import io.github.danielphingston.metro.data.TileRepository
@@ -53,6 +56,10 @@ class MetroApplication : Application(), Configuration.Provider {
         private set
     /** Recent searches and launch counts for the empty search; local only, see [SearchHistory]. */
     lateinit var searchHistory: SearchHistory
+        private set
+
+    /** Usage reads for the most used apps tile and the app list group; read only while those are on screen. */
+    lateinit var appUsage: AppUsage
         private set
 
     /** The assistant tile's saved last reply; see [AssistantReplyStore]. */
@@ -110,6 +117,7 @@ class MetroApplication : Application(), Configuration.Provider {
         CrashLog.install(this)
         settings = SettingsRepository(this)
         searchHistory = SearchHistory(this)
+        appUsage = AppUsage(AndroidUsageSource(this), PrefsUsageStore(this))
         purchases = Purchases(this, appScope)
         tiles = TileRepository(
             this, appScope, settings.settings.map { it.columns }.distinctUntilChanged(),
@@ -184,6 +192,7 @@ class MetroApplication : Application(), Configuration.Provider {
             // Once per process, when the app list is first known: launch counts of uninstalled apps are dropped.
             val loaded = apps.apps.filterNotNull().first { it.isNotEmpty() }
             searchHistory.pruneLaunches(loaded.mapTo(HashSet()) { it.key.serialize() })
+            withContext(Dispatchers.IO) { appUsage.prune(loaded.mapTo(HashSet()) { it.key.packageName }) }
         }
         appScope.launch {
             settings.settings.map { it.iconPack }.distinctUntilChanged().collect { icons.iconPack = it }

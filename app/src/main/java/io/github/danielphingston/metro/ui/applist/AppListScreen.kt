@@ -141,21 +141,33 @@ internal sealed interface AppListRow {
         override val key get() = "recent"
     }
 
-    /** An app in the list; [recent] marks its copy in the "recently added" group. */
-    data class App(val app: AppInfo, val recent: Boolean = false) : AppListRow {
-        override val key get() = "${if (recent) "r" else "a"}:${app.key.serialize()}"
+    /** The caption above the "most used" apps. */
+    data object MostUsedHeader : AppListRow {
+        override val key get() = "most"
+    }
+
+    /** An app in the list; [recent] marks its copy in the "recently added" group, [mostUsed] in "most used". */
+    data class App(val app: AppInfo, val recent: Boolean = false, val mostUsed: Boolean = false) : AppListRow {
+        override val key get() = "${if (mostUsed) "m" else if (recent) "r" else "a"}:${app.key.serialize()}"
     }
 }
 
 /**
  * The rows for [apps] (sorted by label): search results while [query] is set, otherwise
- * "recently added" followed by the alphabetical groups.
+ * "most used" ([mostUsed], already ranked; empty when the group is off), "recently added", then
+ * the alphabetical groups. A ranked app no longer in [apps] (uninstalled since) is left out.
  */
-internal fun appListRows(apps: List<AppInfo>, query: String, now: Long): List<AppListRow> {
+internal fun appListRows(apps: List<AppInfo>, query: String, now: Long, mostUsed: List<AppInfo> = emptyList()): List<AppListRow> {
     if (query.isNotBlank()) return apps.filter { AppGroups.matches(it.label, query) }.map { AppListRow.App(it) }
     val recent = AppGroups.recentlyAdded(apps, now)
     val grouped = apps.groupBy { AppGroups.groupOf(it.label) }.toSortedMap(compareBy { AppGroups.ALL.indexOf(it) })
+    val installed = apps.mapTo(HashSet()) { it.key }
+    val most = mostUsed.filter { it.key in installed }.distinctBy { it.key }
     return buildList {
+        if (most.isNotEmpty()) {
+            add(AppListRow.MostUsedHeader)
+            most.forEach { add(AppListRow.App(it, mostUsed = true)) }
+        }
         if (recent.isNotEmpty()) {
             add(AppListRow.RecentHeader)
             recent.forEach { add(AppListRow.App(it, recent = true)) }
@@ -184,7 +196,8 @@ fun AppListScreen(viewModel: LauncherViewModel, state: AppListState, launcher: A
     val haptics = LocalHapticFeedback.current
     val colors = Metro.colors
 
-    val rows = remember(apps, state.query) { appListRows(apps, state.query, System.currentTimeMillis()) }
+    val mostUsed by viewModel.mostUsedApps.collectAsStateWithLifecycle()
+    val rows = remember(apps, state.query, mostUsed) { appListRows(apps, state.query, System.currentTimeMillis(), mostUsed) }
     val scrubLetters = remember(rows) { rows.mapNotNull { (it as? AppListRow.Header)?.group } }
     val letters = remember(scrubLetters) { scrubLetters.toSet() }
 
@@ -310,6 +323,12 @@ internal fun AppListContent(
                             MetroType.caption,
                             color = Metro.colors.subtle,
                             modifier = Modifier.turnstile(LocalTurnstile.current, "recent").padding(top = 12.dp, bottom = 6.dp),
+                        )
+                        AppListRow.MostUsedHeader -> MetroText(
+                            "most used",
+                            MetroType.caption,
+                            color = Metro.colors.subtle,
+                            modifier = Modifier.turnstile(LocalTurnstile.current, "most").padding(top = 12.dp, bottom = 6.dp),
                         )
                         is AppListRow.App -> AppRow(
                             app = row.app,

@@ -206,6 +206,8 @@ internal fun ToolFace(
         is TileContent.Coin -> CoinTile(tile, m)
         is TileContent.Dice -> DiceTile(tile, m)
         is TileContent.Notes -> NotesTile(tile, m, open, onTick)
+        // On start it is drawn with its taps (see TileBody); here, as in the add panel, without.
+        is TileContent.UsedApps -> UsedAppsTile(tile, m.cellSize, icons, monochrome = false)
     }
 }
 

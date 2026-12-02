@@ -176,7 +176,7 @@ object TileOptions {
             is TileContent.Feed -> options += setOf(TileOption.SHOW_NAME, TileOption.FEED_ADDRESS)
             is TileContent.Coin -> options += TileOption.SHOW_NAME
             is TileContent.Notes -> options += if (spec.content.style == NoteStyle.INK) setOf(TileOption.SHOW_NAME, TileOption.TOOL) else setOf(TileOption.SHOW_NAME)
-            is TileContent.Routine, is TileContent.Countdown, is TileContent.Dice -> options += setOf(TileOption.SHOW_NAME, TileOption.TOOL)
+            is TileContent.Routine, is TileContent.Countdown, is TileContent.Dice, is TileContent.UsedApps -> options += setOf(TileOption.SHOW_NAME, TileOption.TOOL)
         }
         options += SURFACE
         if (spec.content is TileContent.Widget && widgetSettings) options += TileOption.WIDGET_SETTINGS

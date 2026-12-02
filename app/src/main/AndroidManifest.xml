@@ -22,6 +22,9 @@
     <!-- Gestures: opens the notification shade and quick settings directly (a normal permission,
          granted at install); the optional accessibility service is the fallback. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Usage access, only if the user turns it on in system settings: the most used apps tile and the
+         app list's "most used" group read it while they are on screen. Without it they use Metro's own launches. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <!-- Package visibility: only launchable apps and the default apps we pin on first run.
          Deliberately avoids QUERY_ALL_PACKAGES. -->
@@ -29,6 +32,11 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- The current home app, named on the "set as default home app" step. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
         </intent>
         <intent>
             <action android:name="android.intent.action.DIAL" />

@@ -152,6 +152,17 @@ sealed interface TileContent {
         val penOnTile: Boolean = false,
         val created: Long = 0,
     ) : Tool
+
+    /**
+     * Apps picked from use (see [UsedAppsRules]): the latest opened, or the most used over the last
+     * week. Only the [mode] and a picked [count] (null: by size, see [UsedAppsRules.defaultCount]) are
+     * stored, never the apps, so a layout or a backup can't name an app that is gone.
+     */
+    data class UsedApps(
+        val mode: UsedAppsMode = UsedAppsRules.DEFAULT_MODE,
+        val count: Int? = null,
+        val created: Long = 0,
+    ) : Tool
 }
 
 /** The two kinds of notes tile. [id] is saved in the layout, so it must never change. */

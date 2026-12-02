@@ -63,6 +63,7 @@ internal fun ToolSettings(
         is TileContent.Countdown -> CountdownSettings(c, onChange)
         is TileContent.Dice -> DiceSettings(c, onChange)
         is TileContent.Notes -> if (c.style == io.github.danielphingston.metro.data.NoteStyle.INK) InkSettings(c, spec.size, onChange)
+        is TileContent.UsedApps -> UsedAppsSettings(c, spec, onChange)
         else -> Unit
     }
 }
@@ -173,6 +174,54 @@ private fun DiceSettings(d: TileContent.Dice, onChange: (TileContent.Tool) -> Un
         ToolJson.DICE_SIDES.forEach { n -> MetroChoice("d$n", d.sides == n, { onChange(d.copy(sides = n)) }, Modifier.weight(1f)) }
     }
     Hint("A small tile shows the first die; medium shows them all, wide and large add the total.")
+}
+
+/** The counts the most used apps tile offers; any count from 4 to 16 is kept as it is. */
+internal val UsedAppsCounts = listOf(4, 6, 8, 12, 16)
+
+/**
+ * A most used apps tile: recent or most used, how many apps, and whether usage access is on.
+ * Without it the tile ranks by apps opened from Metro, and says so with a way to turn it on.
+ */
+@Composable
+internal fun UsedAppsSettings(c: TileContent.UsedApps, spec: TileSpec, onChange: (TileContent.Tool) -> Unit, access: Boolean? = null) {
+    val context = LocalContext.current
+    val granted = access ?: io.github.danielphingston.metro.ui.settings.rememberOnResume {
+        io.github.danielphingston.metro.data.UsageAccess.isGranted(context)
+    }
+    SheetSection("apps")
+    MetroText("Order", MetroType.body, modifier = Modifier.padding(bottom = 8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        io.github.danielphingston.metro.data.UsedAppsMode.entries.forEach { mode ->
+            MetroChoice(mode.label, c.mode == mode, { onChange(c.copy(mode = mode)) }, Modifier.weight(1f))
+        }
+    }
+    MetroText("How many", MetroType.body, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+    val bySize = io.github.danielphingston.metro.data.UsedAppsRules.defaultCount(spec.size)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetroChoice("by size ($bySize)", c.count == null, { onChange(c.copy(count = null)) })
+        UsedAppsCounts.forEach { n -> MetroChoice("$n", c.count == n, { onChange(c.copy(count = n)) }) }
+    }
+    val fits = io.github.danielphingston.metro.data.UsedAppsRules.shown(spec.copy(content = c))
+    if (fits < (c.count ?: bySize)) Hint("This size fits $fits; make the tile larger to show more.")
+    Hint(
+        if (c.mode == io.github.danielphingston.metro.data.UsedAppsMode.RECENT) {
+            "The apps you opened last, first. Updated when you come back to start, at most once a minute."
+        } else {
+            "The apps you spent most time in over the last week. Updated at most every 30 minutes."
+        },
+    )
+    SheetSection("usage access")
+    if (granted) {
+        Hint("On: the tile counts every app you use, not only those opened from Metro. It stays on this phone.")
+    } else {
+        Hint(
+            "Off: the tile counts only the apps you open from Metro. With usage access it counts every app you use; " +
+                "it stays on this phone and is read only while start is on screen.",
+        )
+        Spacer(Modifier.height(10.dp))
+        MetroButton("turn on usage access", onClick = { io.github.danielphingston.metro.data.UsageAccess.open(context) })
+    }
 }
 
 /**
