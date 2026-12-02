@@ -43,8 +43,10 @@ import io.github.danielphingston.metro.data.TileLook
 import io.github.danielphingston.metro.live.AppNotifications
 import io.github.danielphingston.metro.live.CalendarEvent
 import io.github.danielphingston.metro.live.ClockState
+import io.github.danielphingston.metro.ui.components.FlatInMotion
 import io.github.danielphingston.metro.ui.components.LocalMotion
 import io.github.danielphingston.metro.ui.components.MetroText
+import io.github.danielphingston.metro.ui.components.flatWhileMoving
 import io.github.danielphingston.metro.ui.tiles.NowPlayingBack
 import io.github.danielphingston.metro.ui.tiles.NowPlayingFront
 import io.github.danielphingston.metro.ui.theme.Metro
@@ -150,6 +152,7 @@ fun FlipCard(
             .graphicsLayer {
                 rotationX = rotation
                 cameraDistance = 16f * density
+                flatWhileMoving(FlatInMotion.flipping(rotation))
             }
             .then(if (background.isSpecified) Modifier.background(background) else Modifier.tileSurface()),
     ) {

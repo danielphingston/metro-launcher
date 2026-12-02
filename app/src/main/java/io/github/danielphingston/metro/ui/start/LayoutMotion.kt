@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import io.github.danielphingston.metro.ui.ResolvedTile
 import io.github.danielphingston.metro.ui.components.LocalMotion
+import io.github.danielphingston.metro.ui.components.flatWhileMoving
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -183,6 +184,7 @@ internal class SwitchMotion {
             scaleX = transform.scaleX
             scaleY = transform.scaleY
             alpha = opacity
+            flatWhileMoving(transform.scaleX != 1f || transform.scaleY != 1f)
         }
     }
 }
