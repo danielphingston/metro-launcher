@@ -181,7 +181,7 @@ class UsedAppsScreenshotTest {
             DefaultHomeContent(HomeStep.ASK, "One UI Home", "set as default home app", {}, {})
             Spacer(Modifier.height(40.dp))
             // Back from the request without Metro as home: the home app setting instead.
-            DefaultHomeContent(HomeStep.SETTINGS, "One UI Home", "set as default home app", {}, {})
+            DefaultHomeContent(HomeStep.SETTINGS, "One UI Home", "set as default home app", {}, {}, note = "last request: the phone opened a page instead of a dialog (result 0, 2140 ms)")
             Spacer(Modifier.height(40.dp))
             // Metro is home: nothing at all.
             DefaultHomeContent(HomeStep.DONE, null, "set as default home app", {}, {})

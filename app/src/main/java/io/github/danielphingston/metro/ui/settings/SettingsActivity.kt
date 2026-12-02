@@ -262,6 +262,14 @@ private fun SettingsMenu(
             Spacer(Modifier.height(24.dp))
             return@Column
         }
+        // Opened from the app drawer while Metro isn't the home app yet (the usual first open): the
+        // ask comes first, and the system request goes up by itself once.
+        DefaultHomeSection(
+            "set as default home app",
+            header = { MetroText("default home app", MetroType.sectionTitle.copy(fontSize = 30.sp), maxLines = 1) },
+            footer = { Spacer(Modifier.height(20.dp)) },
+            autoAsk = true,
+        )
         val app = LocalContext.current.applicationContext as? MetroApplication
         val unlocked = app?.purchases?.quickTilesUnlocked?.collectAsState()?.value ?: true
         SettingsPage.menu.forEach { entry ->

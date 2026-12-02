@@ -144,7 +144,7 @@ private fun WelcomeStep(onRestored: () -> Unit) {
     )
     Spacer(Modifier.height(12.dp))
     MetroText("A few quick choices and you are ready. You can change all of them later in settings.", MetroType.caption, color = colors.subtle)
-    DefaultHomeSection("set as default home app", header = { Spacer(Modifier.height(24.dp)) })
+    DefaultHomeSection("set as default home app", header = { Spacer(Modifier.height(24.dp)) }, autoAsk = true)
     Spacer(Modifier.height(24.dp))
     MetroText("Moving from another phone? Bring your tiles and settings back from a backup.", MetroType.caption, color = colors.subtle)
     Spacer(Modifier.height(10.dp))

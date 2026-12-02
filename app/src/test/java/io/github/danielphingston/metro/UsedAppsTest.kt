@@ -27,6 +27,7 @@ import io.github.danielphingston.metro.ui.applist.AppListRow
 import io.github.danielphingston.metro.ui.applist.appListRows
 import io.github.danielphingston.metro.ui.settings.DefaultHomeRules
 import io.github.danielphingston.metro.ui.settings.HomeStep
+import io.github.danielphingston.metro.ui.settings.RequestOutcome
 import io.github.danielphingston.metro.ui.usedAppChild
 import org.json.JSONArray
 import org.json.JSONObject
@@ -365,6 +366,31 @@ class UsedAppsTest {
         assertEquals(HomeStep.SETTINGS, DefaultHomeRules.step(isHome = false, canAsk = true, askedWithoutEffect = true))
         // A phone without the request goes straight to the setting.
         assertEquals(HomeStep.SETTINGS, DefaultHomeRules.step(isHome = false, canAsk = false, askedWithoutEffect = false))
+    }
+
+    @Test
+    fun aRequestIsToldApartByHowItCameBack() {
+        assertEquals(RequestOutcome.HOME, DefaultHomeRules.outcome(isHome = true, stopped = true, elapsedMillis = 10))
+        // Our screen was hidden: the phone opened a page (One UI's default apps) in place of a dialog.
+        assertEquals(RequestOutcome.PAGE, DefaultHomeRules.outcome(isHome = false, stopped = true, elapsedMillis = 10))
+        // Back too fast for anyone to read a dialog: turned down with nothing shown.
+        assertEquals(RequestOutcome.SKIPPED, DefaultHomeRules.outcome(isHome = false, stopped = false, elapsedMillis = 40))
+        assertEquals(RequestOutcome.SKIPPED, DefaultHomeRules.outcome(isHome = false, stopped = false, elapsedMillis = DefaultHomeRules.SKIPPED_UNDER_MILLIS - 1))
+        assertEquals(RequestOutcome.DECLINED, DefaultHomeRules.outcome(isHome = false, stopped = false, elapsedMillis = DefaultHomeRules.SKIPPED_UNDER_MILLIS))
+        assertEquals(
+            "last request: the phone closed it without showing a dialog (result 0, 40 ms)",
+            DefaultHomeRules.describe(RequestOutcome.SKIPPED, 0, 40),
+        )
+    }
+
+    @Test
+    fun theRequestGoesUpByItselfOncePerInstall() {
+        assertTrue(DefaultHomeRules.shouldAutoAsk(autoAsk = true, step = HomeStep.ASK, askedBefore = false))
+        assertFalse(DefaultHomeRules.shouldAutoAsk(autoAsk = true, step = HomeStep.ASK, askedBefore = true))
+        assertFalse(DefaultHomeRules.shouldAutoAsk(autoAsk = false, step = HomeStep.ASK, askedBefore = false))
+        // Already home, or already sent to the setting: no pop-up.
+        assertFalse(DefaultHomeRules.shouldAutoAsk(autoAsk = true, step = HomeStep.DONE, askedBefore = false))
+        assertFalse(DefaultHomeRules.shouldAutoAsk(autoAsk = true, step = HomeStep.SETTINGS, askedBefore = false))
     }
 
     @Test
