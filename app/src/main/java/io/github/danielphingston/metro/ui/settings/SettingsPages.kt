@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,6 +34,7 @@ import io.github.danielphingston.metro.data.ScrubberHighlightPosition
 import io.github.danielphingston.metro.data.SettingsRepository
 import io.github.danielphingston.metro.data.ThemeMode
 import io.github.danielphingston.metro.data.UsageAccess
+import io.github.danielphingston.metro.data.UsedAppsMode
 import io.github.danielphingston.metro.live.CalendarSource
 import io.github.danielphingston.metro.live.NotificationAccess
 import io.github.danielphingston.metro.ui.LARGE_SCREEN_DP
@@ -132,19 +134,27 @@ internal fun AppListPage(settings: LauncherSettings, repository: SettingsReposit
     val usageGranted = usageAccess ?: rememberOnResume { UsageAccess.isGranted(context) }
     Spacer(Modifier.height(36.dp))
     MetroToggle(
-        "Most used apps on top",
+        "Your apps on top",
         settings.appListMostUsed,
         { scope.launch { repository.setAppListMostUsed(it) } },
-        description = if (usageGranted) {
-            "Your five most used apps of the last week, above the list"
-        } else {
-            "Your five most opened apps, above the list. Without usage access only apps opened from Metro count"
+        description = when {
+            !usageGranted -> "Five apps above the list. Without usage access only apps opened from Metro count"
+            settings.appListUsedMode == UsedAppsMode.RECENT -> "The five apps you opened last, above the list"
+            else -> "Your five most used apps of the last week, above the list"
         },
         modifier = Modifier.settingAnchor("app_list_most_used"),
     )
-    if (settings.appListMostUsed && !usageGranted) {
+    if (settings.appListMostUsed) {
         Spacer(Modifier.height(8.dp))
-        MetroButton("turn on usage access", onClick = { UsageAccess.open(context) })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            UsedAppsMode.entries.forEach { mode ->
+                MetroChoice(mode.label, settings.appListUsedMode == mode, { scope.launch { repository.setAppListUsedMode(mode) } }, Modifier.weight(1f))
+            }
+        }
+        if (!usageGranted) {
+            Spacer(Modifier.height(8.dp))
+            MetroButton("turn on usage access", onClick = { UsageAccess.open(context) })
+        }
     }
     Spacer(Modifier.height(10.dp))
     MetroToggle(

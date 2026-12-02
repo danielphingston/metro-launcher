@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.danielphingston.metro.data.TileContent
 import io.github.danielphingston.metro.data.TileSize
 import io.github.danielphingston.metro.ui.theme.Metro
 
@@ -30,6 +31,10 @@ class StartLayout(
 )
 
 object FolderLayout {
+    /** Tiles that open in place below themselves: folders, notes, and a most used apps tile's overflow. */
+    fun opens(content: TileContent): Boolean =
+        content is TileContent.Folder || content is TileContent.Notes || content is TileContent.UsedApps
+
     /**
      * Takes the settled [base] placements (see [TilePlacement.layout]) and, when the tile at
      * [openIndex] is an open folder, opens a full-width region for its [childSizes] directly under

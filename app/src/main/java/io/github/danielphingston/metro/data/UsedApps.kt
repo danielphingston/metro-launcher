@@ -48,17 +48,32 @@ data class UsageSnapshot(
 )
 
 /**
- * The rules of the most used apps tile and the app list's "most used" group, with no Android so
- * they can be tested: how many apps, in what grid, and in what order.
+ * Where one app sits in a most used apps tile: its top-left slot and size, in the tile's own grid
+ * (see [UsedAppsRules.grid]); a small icon takes one slot, a medium one 2x2, a wide one 4x2.
+ */
+data class UsedSlot(val x: Int, val y: Int, val size: TileSize)
+
+/**
+ * A most used apps tile laid out: [slots] has one entry per app, in the ranked order, null for an
+ * app that didn't fit; those wait behind the plus at [plus] (null when everything fits).
+ */
+data class UsedAppsLayout(val slots: List<UsedSlot?>, val plus: UsedSlot?) {
+    /** The indexes of the apps behind the plus, in the ranked order. */
+    val overflow: List<Int> get() = slots.indices.filter { slots[it] == null }
+}
+
+/**
+ * The rules of the most used apps tile and the app list's used apps group, with no Android so
+ * they can be tested: which apps in what order, how big each icon is, and where it goes.
  */
 object UsedAppsRules {
-    const val MIN_COUNT = 4
-    const val MAX_COUNT = 16
-
-    /** How many apps the app list's "most used" group shows, as search's most used list. */
+    /** How many apps the app list's group shows, as search's most used list. */
     const val GROUP_COUNT = HistoryRules.MOST_USED
 
-    /** The week the most used ranking covers. */
+    /** How many apps a tile ranks: what its grid doesn't fit waits behind the plus. */
+    const val MAX_APPS = 24
+
+    /** The week the most used ranking and the icon sizes cover. */
     const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
 
     /** The week is read again at most this often (the most used tile and the app list group). */
@@ -67,27 +82,149 @@ object UsedAppsRules {
     /** Today's use (the recent tile) is read again at most this often, when Start comes to the front. */
     const val TODAY_REFRESH_MS = 60L * 1000
 
+    /**
+     * Growing by use: the top app takes the largest icon when it has at least [DOMINATES] times the
+     * next app's use, and keeps it while it has [STILL_DOMINATES]; any app with [NEAR_TOP] of the
+     * top app's use is medium, and stays medium down to [STILL_NEAR_TOP]. The gap between each pair
+     * keeps an app on the edge from changing size at every read.
+     */
+    const val DOMINATES = 2.0
+    const val STILL_DOMINATES = 1.7
+    const val NEAR_TOP = 0.5
+    const val STILL_NEAR_TOP = 0.4
+
+    /** How long an app takes to glide to a new place, grow in, or drop out of the tile into its band. */
+    const val APPEAR_MS = 220
+
+    /** Between one app dropping into the band and the next, up to [APPEAR_LAST_MS] for the last. */
+    const val APPEAR_STEP_MS = 18
+    const val APPEAR_LAST_MS = 140
+
+    /** When the app at [index] in the band starts dropping in, at normal speed. */
+    fun appearDelayMs(index: Int): Int = (index * APPEAR_STEP_MS).coerceAtMost(APPEAR_LAST_MS)
+
+    /**
+     * The app to show its notifications on the next flip of the tile: the one after [last] among
+     * [withNews] (in rank order), round and round, so each takes its turn; null when none has news.
+     */
+    fun nextFlip(withNews: List<AppKey>, last: AppKey?): AppKey? {
+        if (withNews.isEmpty()) return null
+        return withNews[(withNews.indexOf(last) + 1) % withNews.size]
+    }
+
     /** The mode a new tile starts with. */
     val DEFAULT_MODE = UsedAppsMode.RECENT
 
-    /** How many apps a tile of [size] shows until a count is picked: 4 small and medium, 8 wide, 16 large. */
-    fun defaultCount(size: TileSize): Int = when (size) {
-        TileSize.SMALL, TileSize.MEDIUM -> 4
-        TileSize.WIDE -> 8
-        TileSize.LARGE -> MAX_COUNT
-    }
-
-    /** A stored count, or null (the size's default) for anything outside [MIN_COUNT]..[MAX_COUNT]. */
-    fun cleanCount(count: Int?): Int? = count?.takeIf { it in MIN_COUNT..MAX_COUNT }
-
-    /** The icon grid of a tile [width] by [height] cells: 2 to 4 columns and rows, so 16 icons at most. */
+    /** The icon grid of a tile [width] by [height] cells: 2 to 4 columns and rows, so 16 slots at most. */
     fun grid(width: Int, height: Int): Pair<Int, Int> = width.coerceIn(2, 4) to height.coerceIn(2, 4)
 
-    /** How many icons [tile] draws: its count, cut to what its footprint fits. */
-    fun shown(tile: TileSpec): Int {
-        val c = tile.content as? TileContent.UsedApps ?: return 0
+    /**
+     * The largest icon a [columns] by [rows] grid gives one app: a size that takes at most half of
+     * it, so the rest still shows other apps. Small for the 2x2 grid of a small or medium tile.
+     */
+    fun largestIcon(columns: Int, rows: Int): TileSize =
+        listOf(TileSize.WIDE, TileSize.MEDIUM).firstOrNull { it.width <= columns && it.height <= rows && area(it) * 2 <= columns * rows }
+            ?: TileSize.SMALL
+
+    /** Whether growing by use changes anything on [tile]: only wide and large footprints have room. */
+    fun canGrow(tile: TileSpec): Boolean {
         val (columns, rows) = grid(tile.width, tile.height)
-        return minOf(c.count ?: defaultCount(tile.size), columns * rows)
+        return largestIcon(columns, rows) != TileSize.SMALL
+    }
+
+    private fun area(size: TileSize) = size.width * size.height
+
+    /**
+     * How much each app was used, for sizing: time in front over the week with usage access (own
+     * profile only), else the launches from Metro. Never mixes the two, so one never outweighs the other.
+     */
+    fun weights(apps: List<AppInfo>, usage: UsageSnapshot, history: HistoryData, ownSerial: Long): List<Long> = apps.map { app ->
+        if (usage.access) {
+            if (app.key.userSerial == ownSerial) usage.byPackage[app.key.packageName]?.foregroundMs ?: 0L else 0L
+        } else {
+            (history.launchCounts[app.key.serialize()] ?: 0).toLong()
+        }
+    }
+
+    /**
+     * The icon size each app grows to by its share of use ([weights], any order), up to [largest];
+     * [previous] is each app's size at the last read (null: new), which decides which side of the
+     * thresholds it must cross. See [DOMINATES] and [NEAR_TOP].
+     */
+    fun grownSizes(weights: List<Long>, largest: TileSize, previous: List<TileSize?>): List<TileSize> {
+        val top = weights.maxOrNull() ?: return emptyList()
+        if (top <= 0 || largest == TileSize.SMALL) return weights.map { TileSize.SMALL }
+        val topIndex = weights.indexOf(top)
+        val second = weights.filterIndexed { i, _ -> i != topIndex }.maxOrNull() ?: 0L
+        return weights.mapIndexed { i, w ->
+            val was = previous.getOrNull(i)
+            val ratio = if (second <= 0) Double.POSITIVE_INFINITY else top.toDouble() / second
+            val dominates = i == topIndex && largest != TileSize.MEDIUM &&
+                ratio >= (if (was == largest) STILL_DOMINATES else DOMINATES)
+            val share = w.toDouble() / top
+            val near = w > 0 && share >= (if (was != null && was != TileSize.SMALL) STILL_NEAR_TOP else NEAR_TOP)
+            when {
+                dominates -> largest
+                near -> TileSize.MEDIUM
+                else -> TileSize.SMALL
+            }
+        }
+    }
+
+    /**
+     * Lays [sizes] (ranked order) into a [columns] by [rows] grid: the biggest first, each at the
+     * first free spot reading across, so there are no gaps under them. Larger icons may take half
+     * the grid at most, together: past that an app gets the next size down. What doesn't fit, even
+     * small, goes behind a plus in the last slot.
+     */
+    fun pack(columns: Int, rows: Int, sizes: List<TileSize>): UsedAppsLayout {
+        val all = place(columns, rows, sizes, reservePlus = false)
+        if (all.none { it == null }) return UsedAppsLayout(all, null)
+        return UsedAppsLayout(place(columns, rows, sizes, reservePlus = true), UsedSlot(columns - 1, rows - 1, TileSize.SMALL))
+    }
+
+    private fun place(columns: Int, rows: Int, sizes: List<TileSize>, reservePlus: Boolean): List<UsedSlot?> {
+        val taken = Array(rows) { BooleanArray(columns) }
+        if (reservePlus) taken[rows - 1][columns - 1] = true
+        var budget = columns * rows / 2
+        val slots = arrayOfNulls<UsedSlot>(sizes.size)
+        // The biggest first; equal sizes keep the ranked order.
+        val order = sizes.indices.sortedByDescending { area(sizes[it]) }
+        for (i in order) {
+            var size = sizes[i]
+            while (size != TileSize.SMALL && area(size) > budget) size = smaller(size)
+            while (true) {
+                val spot = freeSpot(taken, columns, rows, size)
+                if (spot != null) {
+                    for (y in spot.second until spot.second + size.height) for (x in spot.first until spot.first + size.width) taken[y][x] = true
+                    if (size != TileSize.SMALL) budget -= area(size)
+                    slots[i] = UsedSlot(spot.first, spot.second, size)
+                    break
+                }
+                if (size == TileSize.SMALL) break
+                size = smaller(size)
+            }
+        }
+        return slots.toList()
+    }
+
+    private fun smaller(size: TileSize): TileSize = when (size) {
+        TileSize.LARGE -> TileSize.WIDE
+        TileSize.WIDE -> TileSize.MEDIUM
+        else -> TileSize.SMALL
+    }
+
+    /** The first spot reading across where [size] fits; icons of 2+ slots keep to even columns and rows. */
+    private fun freeSpot(taken: Array<BooleanArray>, columns: Int, rows: Int, size: TileSize): Pair<Int, Int>? {
+        val step = if (size == TileSize.SMALL) 1 else 2
+        for (y in 0..rows - size.height step step) {
+            for (x in 0..columns - size.width step step) {
+                var free = true
+                for (dy in 0 until size.height) for (dx in 0 until size.width) if (taken[y + dy][x + dx]) free = false
+                if (free) return x to y
+            }
+        }
+        return null
     }
 
     /**
@@ -129,15 +266,32 @@ object UsedAppsRules {
         return ranked.distinctBy { it.key.packageName to it.key.userSerial }.take(limit)
     }
 
+    /** How many apps setup offers to pin across the top of start. */
+    const val SETUP_PINS = 6
+
     /**
-     * Which reads what is on screen wants, as (week, today): start ([startShown]) wants them for its
-     * tiles' [modes], the app list ([listShown]) the week while its group is on ([groupOn]). Nothing
-     * on screen, or nothing there that shows used apps, wants none.
+     * The apps setup pins, with their sizes: the [SETUP_PINS] most used apps that have any use,
+     * sized by share of use as a growing tile sizes them ([grownSizes]), up to wide. Empty when
+     * there is nothing to go by yet.
      */
-    fun readsWanted(startShown: Boolean, listShown: Boolean, modes: Set<UsedAppsMode>, groupOn: Boolean): Pair<Boolean, Boolean> {
-        val week = (startShown && UsedAppsMode.MOST_USED in modes) || (listShown && groupOn)
-        val today = startShown && UsedAppsMode.RECENT in modes
-        return week to today
+    fun setupPins(apps: List<AppInfo>, usage: UsageSnapshot, history: HistoryData, ownSerial: Long, ownPackage: String): List<Pair<AppKey, TileSize>> {
+        val ranked = rank(UsedAppsMode.MOST_USED, apps, usage, history, ownSerial, ownPackage, SETUP_PINS)
+        val weights = weights(ranked, usage, history, ownSerial)
+        val used = ranked.indices.filter { weights[it] > 0 }
+        val sizes = grownSizes(used.map { weights[it] }, TileSize.WIDE, used.map { null })
+        return used.mapIndexed { j, i -> ranked[i].key to sizes[j] }
+    }
+
+    /**
+     * Which reads what is on screen wants, as (week, today): start ([startShown]) for its tiles'
+     * [modes], the app list ([listShown]) for its group's [listMode] (null while the group is off).
+     * Nothing on screen, or nothing there that shows used apps, wants none.
+     */
+    fun readsWanted(startShown: Boolean, listShown: Boolean, modes: Set<UsedAppsMode>, listMode: UsedAppsMode?): Pair<Boolean, Boolean> {
+        val wanted = HashSet<UsedAppsMode>()
+        if (startShown) wanted += modes
+        if (listShown && listMode != null) wanted += listMode
+        return (UsedAppsMode.MOST_USED in wanted) to (UsedAppsMode.RECENT in wanted)
     }
 
     /** Whether a usage read is due: the week every [WEEK_REFRESH_MS], today every [TODAY_REFRESH_MS]. */

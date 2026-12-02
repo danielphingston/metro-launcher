@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 /** The steps of the first-run setup, in order. */
 internal enum class OnboardingStep {
-    WELCOME, LIVE_TILES, LOOK, BACKGROUND, GRID, DONE;
+    WELCOME, YOUR_APPS, LIVE_TILES, LOOK, BACKGROUND, GRID, DONE;
 
     val next: OnboardingStep? get() = entries.getOrNull(ordinal + 1)
     val previous: OnboardingStep? get() = entries.getOrNull(ordinal - 1)
@@ -36,6 +36,13 @@ object Onboarding {
         false -> true
         null -> !layoutSaved
     }
+
+    /** Whether setup is still to run, read from the store; for the app drawer's entry, which hands over to it. */
+    suspend fun pending(context: Context, settings: SettingsRepository): Boolean =
+        shouldShow(layoutSaved(context), settings.onboardingDone.first())
+
+    internal suspend fun layoutSaved(context: Context): Boolean =
+        context.metroDataStore.data.first()[stringPreferencesKey("tiles")] != null
 }
 
 /**
@@ -48,7 +55,7 @@ internal class OnboardingState(
     private val scope: CoroutineScope,
 ) {
     val visible: StateFlow<Boolean> = flow {
-        val layoutSaved = context.metroDataStore.data.first()[stringPreferencesKey("tiles")] != null
+        val layoutSaved = Onboarding.layoutSaved(context)
         // Remember that the setup is pending: the default layout is saved right after this, and a
         // process killed while the user is away granting notification access would otherwise come
         // back looking like an existing install and never show the rest.

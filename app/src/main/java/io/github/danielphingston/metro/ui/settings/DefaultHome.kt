@@ -5,9 +5,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import java.io.File
-import java.io.IOException
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,26 +12,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import io.github.danielphingston.metro.BuildConfig
 import io.github.danielphingston.metro.data.SafeStart
 import io.github.danielphingston.metro.ui.components.MetroButton
 import io.github.danielphingston.metro.ui.components.MetroText
 import io.github.danielphingston.metro.ui.theme.Metro
 import io.github.danielphingston.metro.ui.theme.MetroType
+import kotlinx.coroutines.flow.first
 
 /** Where making Metro the default home app stands. */
 internal enum class HomeStep {
@@ -46,21 +40,6 @@ internal enum class HomeStep {
 
     /** The request was refused, didn't take, or this phone has none: send the user to the home app setting. */
     SETTINGS,
-}
-
-/** What came of one system request. */
-internal enum class RequestOutcome {
-    /** Metro holds the home role now. */
-    HOME,
-
-    /** The phone showed a page of its own in place of the dialog; the user may still pick Metro there. */
-    PAGE,
-
-    /** The phone turned the request down by itself, with nothing shown. */
-    SKIPPED,
-
-    /** The dialog was shown and closed without Metro. */
-    DECLINED,
 }
 
 /** The default home rules, with no Android so they can be tested. */
@@ -77,37 +56,6 @@ internal object DefaultHomeRules {
 
     /** The home app setting where the phone has one, else Settings itself. */
     fun settingsIntents(): List<Intent> = listOf(Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_SETTINGS))
-
-    /**
-     * Below this, a request that came back without Metro as home was never shown: nobody reads and
-     * dismisses a dialog that fast, so the phone turned it down by itself (after "don't ask again",
-     * or a phone that skips it).
-     */
-    const val SKIPPED_UNDER_MILLIS = 700L
-
-    /** How a request came back, from what Metro could see while it was out. */
-    fun outcome(isHome: Boolean, stopped: Boolean, elapsedMillis: Long): RequestOutcome = when {
-        isHome -> RequestOutcome.HOME
-        // Our screen went fully away: the phone opened a page of its own (One UI's default apps page).
-        stopped -> RequestOutcome.PAGE
-        elapsedMillis < SKIPPED_UNDER_MILLIS -> RequestOutcome.SKIPPED
-        else -> RequestOutcome.DECLINED
-    }
-
-    /** The line preview builds show under the button, so a phone that won't ask can be told apart. */
-    fun describe(outcome: RequestOutcome, resultCode: Int, elapsedMillis: Long): String {
-        val what = when (outcome) {
-            RequestOutcome.HOME -> "Metro is home now"
-            RequestOutcome.PAGE -> "the phone opened a page instead of a dialog"
-            RequestOutcome.SKIPPED -> "the phone closed it without showing a dialog"
-            RequestOutcome.DECLINED -> "a dialog was shown and closed"
-        }
-        return "last request: $what (result $resultCode, $elapsedMillis ms)"
-    }
-
-    /** Whether a screen with [autoAsk] puts up the system request by itself: once per install, and only while Metro isn't home. */
-    fun shouldAutoAsk(autoAsk: Boolean, step: HomeStep, askedBefore: Boolean): Boolean =
-        autoAsk && step == HomeStep.ASK && !askedBefore
 
     /** What the system's home lookup answered, as a name to show; null for none, Metro, or the "pick one" chooser. */
     fun currentHomeName(packageName: String?, label: String?, ownPackage: String): String? = when {
@@ -148,86 +96,56 @@ internal object DefaultHome {
 
     fun openSettings(context: Context): Boolean =
         SafeStart.first(DefaultHomeRules.settingsIntents()) { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-
-    /** Kept in the no-backup folder: a new phone asks again. */
-    private fun askedMarker(context: Context) = File(context.noBackupFilesDir, "default_home_asked")
-
-    fun askedBefore(context: Context): Boolean = askedMarker(context).exists()
-
-    fun markAsked(context: Context) {
-        try {
-            askedMarker(context).createNewFile()
-        } catch (_: IOException) {
-            // Worst case it asks once more next time.
-        }
-    }
 }
 
 /**
- * The "set as default home app" ask, for the settings menu, onboarding and Settings > About: the
+ * The "set as default home app" ask, for the settings menu, setup and Settings > About: the
  * system's request first, then the home app setting when that request didn't make Metro the home
- * app. Shows nothing once Metro is home. [askLabel] is the first button's words. With [autoAsk] the
- * request goes up by itself the first time this shows on this install, as other launchers do on
- * first open.
+ * app. Shows nothing once Metro is home. [askLabel] is the first button's words. With [askNow] the
+ * request goes up by itself once this screen is in front (setup's first page); [onAsked] is told
+ * when it went up, so the caller can keep it from going up again.
  *
- * The request is started for a result from this screen's activity (the system needs the calling
- * app, which only a for-result start gives it). How it comes back decides what follows: turned down
- * with nothing shown opens the home app setting straight away, so one tap always leads somewhere.
+ * The request is started for a result from this screen's activity: the system needs the calling
+ * app, which only a for-result start gives it.
  */
 @Composable
 internal fun DefaultHomeSection(
     askLabel: String,
     header: @Composable () -> Unit = {},
     footer: @Composable () -> Unit = {},
-    autoAsk: Boolean = false,
+    askNow: Boolean = false,
+    onAsked: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val isHome = rememberOnResume { DefaultHome.isHome(context) }
     val current = rememberOnResume { DefaultHome.currentHomeName(context) }
     var askedWithoutEffect by rememberSaveable { mutableStateOf(false) }
-    var launchedAt by rememberSaveable { mutableLongStateOf(0L) }
-    var lastRequest by rememberSaveable { mutableStateOf<String?>(null) }
-    // Whether this screen was fully hidden while the request was out: a page, not a dialog, came up.
-    val stopped = remember { booleanArrayOf(false) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP && launchedAt != 0L) stopped[0] = true }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val elapsed = if (launchedAt == 0L) Long.MAX_VALUE else SystemClock.elapsedRealtime() - launchedAt
-        val outcome = DefaultHomeRules.outcome(DefaultHome.isHome(context), stopped[0], elapsed)
-        launchedAt = 0L
-        stopped[0] = false
-        askedWithoutEffect = outcome != RequestOutcome.HOME
-        if (BuildConfig.PREVIEW) lastRequest = DefaultHomeRules.describe(outcome, result.resultCode, elapsed)
-        // Turned down with nothing shown: the setting is the only way left, so open it now.
-        if (outcome == RequestOutcome.SKIPPED) DefaultHome.openSettings(context)
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        askedWithoutEffect = !DefaultHome.isHome(context)
     }
     val step = DefaultHomeRules.step(isHome, DefaultHome.canAsk(context), askedWithoutEffect)
     val ask = {
         val intent = DefaultHome.requestIntent(context)
         val started = intent != null && try {
-            stopped[0] = false
-            launchedAt = SystemClock.elapsedRealtime()
             request.launch(intent)
             true
         } catch (_: ActivityNotFoundException) {
-            launchedAt = 0L
             false
         }
+        // No request on this phone: the setting is the only way, so open it.
         if (!started) {
             askedWithoutEffect = true
-            if (BuildConfig.PREVIEW) lastRequest = "last request: the phone has no home app request (intent ${if (intent == null) "missing" else "not found"})"
             DefaultHome.openSettings(context)
         }
     }
-    LaunchedEffect(step) {
-        if (DefaultHomeRules.shouldAutoAsk(autoAsk, step, DefaultHome.askedBefore(context))) {
-            DefaultHome.markAsked(context)
-            ask()
-        }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentOnAsked by rememberUpdatedState(onAsked)
+    LaunchedEffect(askNow, step) {
+        if (!askNow || step != HomeStep.ASK) return@LaunchedEffect
+        // A request started before the screen is in front can be dropped by the system.
+        lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        currentOnAsked()
+        ask()
     }
     if (step == HomeStep.DONE) return
     header()
@@ -237,7 +155,6 @@ internal fun DefaultHomeSection(
         askLabel = askLabel,
         onAsk = ask,
         onOpenSettings = { DefaultHome.openSettings(context) },
-        note = lastRequest,
     )
     footer()
 }
@@ -250,8 +167,6 @@ internal fun DefaultHomeContent(
     askLabel: String,
     onAsk: () -> Unit,
     onOpenSettings: () -> Unit,
-    /** Preview builds only: how the last request came back. */
-    note: String? = null,
 ) {
     if (step == HomeStep.DONE) return
     val colors = Metro.colors
@@ -268,10 +183,6 @@ internal fun DefaultHomeContent(
             MetroText("Pick Metro under Home app, then come back.", MetroType.caption, color = colors.subtle)
             Spacer(Modifier.height(10.dp))
             MetroButton("open home app settings", onClick = onOpenSettings)
-        }
-        if (note != null) {
-            Spacer(Modifier.height(6.dp))
-            MetroText(note, MetroType.caption, color = colors.subtle)
         }
     }
 }

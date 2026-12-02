@@ -3,6 +3,10 @@ package io.github.danielphingston.metro.ui.settings
 import android.Manifest
 import android.app.role.RoleManager
 import android.content.Intent
+import androidx.lifecycle.lifecycleScope
+import io.github.danielphingston.metro.ui.MainActivity
+import io.github.danielphingston.metro.ui.onboarding.Onboarding
+import kotlinx.coroutines.launch
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.widget.Toast
@@ -89,9 +93,24 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val repository = (application as MetroApplication).settings
         val initialPage = SettingsPage.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_PAGE) }
+        // Opened from the app drawer before setup has run (the usual first open, before Metro is
+        // home): setup opens instead, on the launcher, and this screen never shows.
+        val fromDrawer = savedInstanceState == null && initialPage == null &&
+            intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        var checked by mutableStateOf(!fromDrawer)
+        if (fromDrawer) {
+            lifecycleScope.launch {
+                if (Onboarding.pending(this@SettingsActivity, repository)) {
+                    startActivity(Intent(this@SettingsActivity, MainActivity::class.java))
+                    finish()
+                } else {
+                    checked = true
+                }
+            }
+        }
         setContent {
             val settings by repository.settings.collectAsState(initial = null)
-            val current = settings ?: return@setContent
+            val current = settings?.takeIf { checked } ?: return@setContent
             MetroTheme(current) {
                 val colors = Metro.colors
                 LaunchedEffect(colors) {
@@ -131,7 +150,7 @@ internal fun <T> rememberOnResume(read: () -> T): T {
  */
 internal enum class SettingsPage(val title: String, val summary: String, val parent: SettingsPage? = null, val plus: Boolean = false) {
     START("start", "layouts, tiles per row, padding, background, tile colour"),
-    APP_LIST("app list", "most used apps, plain icons, scrubber highlight and position"),
+    APP_LIST("app list", "your apps on top, plain icons, scrubber highlight and position"),
     SEARCH("search", "search engine, pull distance, smart search"),
     APPEARANCE("appearance", "theme, accent colour, themed icons, icon pack"),
     ANIMATIONS("animations", "launch animation, speed, tilt, live tile flips"),
@@ -262,13 +281,12 @@ private fun SettingsMenu(
             Spacer(Modifier.height(24.dp))
             return@Column
         }
-        // Opened from the app drawer while Metro isn't the home app yet (the usual first open): the
-        // ask comes first, and the system request goes up by itself once.
+        // While Metro isn't the home app the ask comes first; setup puts the system request up
+        // itself, so here it waits for a tap.
         DefaultHomeSection(
             "set as default home app",
             header = { MetroText("default home app", MetroType.sectionTitle.copy(fontSize = 30.sp), maxLines = 1) },
             footer = { Spacer(Modifier.height(20.dp)) },
-            autoAsk = true,
         )
         val app = LocalContext.current.applicationContext as? MetroApplication
         val unlocked = app?.purchases?.quickTilesUnlocked?.collectAsState()?.value ?: true

@@ -254,9 +254,9 @@ internal object ToolJson {
                 if (c.penColor != 0) put("penColor", c.penColor)
                 if (c.penOnTile) put("penOnTile", true)
             }
-        // The mode and a picked count only: never the apps, which are picked on the phone at draw time.
+        // The choices only: never the apps, which are picked on the phone at draw time.
         is TileContent.UsedApps -> obj.put("type", "usedApps").put("mode", c.mode.id).put("created", c.created)
-            .apply { c.count?.let { put("count", it) } }
+            .apply { if (c.grow) put("grow", true) }
     }
 
     fun decode(obj: JSONObject): TileContent.Tool? = decodeRaw(obj)?.let(ToolLimits::clean)
@@ -285,10 +285,10 @@ internal object ToolJson {
             penOnTile = obj.optBoolean("penOnTile"),
             created = obj.optLong("created"),
         )
-        // A mode this version doesn't know, or a count out of range (a damaged backup): the defaults.
+        // A mode this version doesn't know (a newer build's, a damaged backup): the default.
         "usedApps" -> TileContent.UsedApps(
             mode = UsedAppsMode.fromId(obj.optString("mode")) ?: UsedAppsRules.DEFAULT_MODE,
-            count = UsedAppsRules.cleanCount((obj.opt("count") as? Number)?.takeIf { it.toDouble() == Math.floor(it.toDouble()) }?.toInt()),
+            grow = obj.optBoolean("grow"),
             created = obj.optLong("created"),
         )
         else -> null
@@ -381,6 +381,6 @@ object ToolLimits {
             items = c.items.take(ITEMS).map { it.copy(text = it.text.take(ITEM)) },
             text = c.text.take(TEXT),
         )
-        is TileContent.UsedApps -> c.copy(count = UsedAppsRules.cleanCount(c.count))
+        is TileContent.UsedApps -> c
     }
 }

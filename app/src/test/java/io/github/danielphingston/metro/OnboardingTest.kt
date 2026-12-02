@@ -30,7 +30,10 @@ class OnboardingTest {
     fun stepsWalkForwardAndBackAndStopAtTheEnds() {
         assertEquals(OnboardingStep.WELCOME, OnboardingStep.entries.first())
         assertNull(OnboardingStep.WELCOME.previous)
-        assertEquals(OnboardingStep.LIVE_TILES, OnboardingStep.WELCOME.next)
+        // Making Metro home first, then which apps to pin.
+        assertEquals(OnboardingStep.YOUR_APPS, OnboardingStep.WELCOME.next)
+        assertEquals(OnboardingStep.LIVE_TILES, OnboardingStep.YOUR_APPS.next)
+        assertEquals(OnboardingStep.WELCOME, OnboardingStep.YOUR_APPS.previous)
         assertEquals(OnboardingStep.LOOK, OnboardingStep.LIVE_TILES.next)
         assertEquals(OnboardingStep.LIVE_TILES, OnboardingStep.LOOK.previous)
         // The start screen itself comes last: its background, then its grid.

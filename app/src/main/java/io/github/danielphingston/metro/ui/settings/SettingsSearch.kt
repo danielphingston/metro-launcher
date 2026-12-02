@@ -76,7 +76,7 @@ internal object SettingsIndex {
         e("tile_colour", "tile colour", SettingsPage.START, "color", "icon colour", "vividness", "monochrome", "colourful"),
         e(null, "manage layouts", SettingsPage.LAYOUTS, "save layout", "rename", "duplicate", "delete layout", "new layout"),
         // app list
-        e("app_list_most_used", "most used apps on top", SettingsPage.APP_LIST, "frequent", "usage access", "app drawer", "recent"),
+        e("app_list_most_used", "your apps on top", SettingsPage.APP_LIST, "most used", "recent", "frequent", "usage access", "app drawer"),
         e("plain_icons", "plain icons in app list", SettingsPage.APP_LIST, "icon background", "square", "app drawer"),
         e("scrubber_highlight", "scrubber highlight", SettingsPage.APP_LIST, "alphabet", "letter", "circle"),
         e("highlight_position", "highlight position", SettingsPage.APP_LIST, "alphabet", "letter"),

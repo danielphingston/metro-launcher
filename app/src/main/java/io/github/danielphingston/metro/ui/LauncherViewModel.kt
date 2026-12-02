@@ -21,6 +21,7 @@ import io.github.danielphingston.metro.data.DefaultApps
 import io.github.danielphingston.metro.data.DefaultLayout
 import io.github.danielphingston.metro.data.IconCache
 import io.github.danielphingston.metro.data.PhotoAccess
+import io.github.danielphingston.metro.data.AppKey
 import io.github.danielphingston.metro.data.LauncherSettings
 import io.github.danielphingston.metro.data.HistoryData
 import io.github.danielphingston.metro.data.Purchases
@@ -85,9 +86,19 @@ data class ResolvedTile(
     val children: List<ResolvedTile> = emptyList(),
 )
 
-/** A most used apps tile's [i]th app, drawn as a child; its negative id never meets a saved tile's. */
-internal fun usedAppChild(i: Int, app: AppInfo) =
-    ResolvedTile(TileSpec(-(i + 1L), TileSize.SMALL, TileContent.App(app.key)), app, app.label)
+/**
+ * A most used apps tile's [i]th app, drawn as a child at [size] (its icon's size when the tile grows
+ * by use); its negative id never meets a saved tile's.
+ */
+internal fun usedAppChild(i: Int, app: AppInfo, size: TileSize = TileSize.SMALL) =
+    ResolvedTile(TileSpec(-(i + 1L), size, TileContent.App(app.key)), app, app.label)
+
+/** The app list's used apps group: which [mode] it shows, and its [apps] (none while it is off). */
+data class UsedAppsGroup(val mode: UsedAppsMode, val apps: List<AppInfo>) {
+    companion object {
+        val NONE = UsedAppsGroup(UsedAppsMode.MOST_USED, emptyList())
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -227,17 +238,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             is TileContent.Feed -> ResolvedTile(spec, null, FeedAddress.label(c.urls))
             is TileContent.LayoutSwitch -> ResolvedTile(spec, null, LayoutSwitchTiles.label(c, layouts))
             is TileContent.UsedApps -> {
+                val usage = used?.first ?: UsageSnapshot()
+                val history = used?.second ?: HistoryData()
                 // Ranked from the installed apps only: a removed, disabled or work-profile-gone app is not there to show.
-                val ranked = UsedAppsRules.rank(
-                    c.mode, apps, used?.first ?: UsageSnapshot(), used?.second ?: HistoryData(),
-                    ownSerial, application.packageName, UsedAppsRules.shown(spec),
-                )
-                ResolvedTile(spec, null, ToolLabels.label(c), ranked.mapIndexed { i, app -> usedAppChild(i, app) })
+                val ranked = UsedAppsRules.rank(c.mode, apps, usage, history, ownSerial, application.packageName, UsedAppsRules.MAX_APPS)
+                val sizes = if (c.grow) grownSizes(spec, ranked, usage, history) else ranked.map { TileSize.SMALL }
+                ResolvedTile(spec, null, ToolLabels.label(c), ranked.mapIndexed { i, app -> usedAppChild(i, app, sizes[i]) })
             }
             is TileContent.Tool -> ResolvedTile(spec, null, ToolLabels.label(c))
         }
         specs.mapNotNull(::resolve)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * Each growing tile's icon sizes at the last ranking, by app, so an app on the edge of a size
+     * keeps it (see [UsedAppsRules.grownSizes]). Only touched from the tiles flow, one ranking at a time.
+     */
+    private val grownBefore = HashMap<Long, Map<AppKey, TileSize>>()
+
+    private fun grownSizes(spec: TileSpec, ranked: List<AppInfo>, usage: UsageSnapshot, history: HistoryData): List<TileSize> {
+        val (columns, rows) = UsedAppsRules.grid(spec.width, spec.height)
+        val before = grownBefore[spec.id].orEmpty()
+        val sizes = UsedAppsRules.grownSizes(
+            UsedAppsRules.weights(ranked, usage, history, ownSerial),
+            UsedAppsRules.largestIcon(columns, rows),
+            ranked.map { before[it.key] },
+        )
+        grownBefore[spec.id] = ranked.indices.associate { ranked[it].key to sizes[it] }
+        return sizes
+    }
 
     private val _calendarGranted = MutableStateFlow(CalendarSource.hasPermission(application))
     val calendarGranted: StateFlow<Boolean> = _calendarGranted.asStateFlow()
@@ -298,27 +327,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** Recent searches and launch counts for the empty search. */
     val searchHistory: StateFlow<HistoryData> = metro.searchHistory.data
 
-    /** The app list's "most used" group: five apps while the setting is on, else none. */
-    val mostUsedApps: StateFlow<List<AppInfo>> = settings.map { it.appListMostUsed }.distinctUntilChanged()
-        .flatMapLatest { on ->
-            if (!on) {
-                flowOf(emptyList())
+    /** The app list's used apps group: five apps in the chosen order while the setting is on, else none. */
+    val usedAppsGroup: StateFlow<UsedAppsGroup> = settings.map { if (it.appListMostUsed) it.appListUsedMode else null }.distinctUntilChanged()
+        .flatMapLatest { mode ->
+            if (mode == null) {
+                flowOf(UsedAppsGroup.NONE)
             } else {
                 combine(metro.apps.apps, metro.appUsage.snapshot, metro.searchHistory.data) { apps, usage, history ->
-                    UsedAppsRules.rank(
-                        UsedAppsMode.MOST_USED, apps.orEmpty(), usage, history,
-                        ownSerial, getApplication<Application>().packageName, UsedAppsRules.GROUP_COUNT,
+                    UsedAppsGroup(
+                        mode,
+                        UsedAppsRules.rank(mode, apps.orEmpty(), usage, history, ownSerial, getApplication<Application>().packageName, UsedAppsRules.GROUP_COUNT),
                     )
                 }
             }
         }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UsedAppsGroup.NONE)
 
-    /** What the usage reads serve: the modes of start's most used apps tiles, and the app list group's setting. */
-    val usageNeeds: Flow<Pair<Set<UsedAppsMode>, Boolean>> = combine(
+    /** The app list group's mode, null while it is off. */
+    private val LauncherSettings.listUsedMode: UsedAppsMode? get() = appListUsedMode.takeIf { appListMostUsed }
+
+    /** What the usage reads serve: the modes of start's most used apps tiles, and the app list group's mode. */
+    val usageNeeds: Flow<Pair<Set<UsedAppsMode>, UsedAppsMode?>> = combine(
         metro.tiles.tiles.map { specs -> specs.orEmpty().mapNotNullTo(HashSet()) { (it.content as? TileContent.UsedApps)?.mode } },
-        settings.map { it.appListMostUsed },
+        settings.map { it.listUsedMode },
         ::Pair,
     ).distinctUntilChanged()
 
@@ -332,7 +364,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      */
     fun refreshUsage(startShown: Boolean, listShown: Boolean) {
         val modes = metro.tiles.tiles.value.orEmpty().mapNotNullTo(HashSet()) { (it.content as? TileContent.UsedApps)?.mode }
-        val (week, today) = UsedAppsRules.readsWanted(startShown, listShown, modes, settings.value.appListMostUsed)
+        val (week, today) = UsedAppsRules.readsWanted(startShown, listShown, modes, settings.value.listUsedMode)
         if (!week && !today) return
         viewModelScope.launch(Dispatchers.IO) { metro.appUsage.refresh(week, today) }
     }

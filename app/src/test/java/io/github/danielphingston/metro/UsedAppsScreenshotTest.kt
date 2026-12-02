@@ -37,6 +37,11 @@ import io.github.danielphingston.metro.data.TileSpec
 import io.github.danielphingston.metro.data.ToolLabels
 import io.github.danielphingston.metro.data.UsedAppsMode
 import io.github.danielphingston.metro.data.UsedAppsRules
+import io.github.danielphingston.metro.live.AppNotifications
+import io.github.danielphingston.metro.live.NotificationPreview
+import io.github.danielphingston.metro.ui.UsedAppsGroup
+import io.github.danielphingston.metro.ui.tiles.UsedAppsPanel
+import io.github.danielphingston.metro.ui.tiles.UsedAppsTile
 import io.github.danielphingston.metro.ui.ResolvedTile
 import io.github.danielphingston.metro.ui.applist.AppListContent
 import io.github.danielphingston.metro.ui.applist.appListRows
@@ -98,7 +103,15 @@ class UsedAppsScreenshotTest {
         rule.onRoot().captureRoboImage("src/test/screenshots/$name.png", roborazziOptions = ScreenshotOptions)
     }
 
-    private class Item(val x: Int, val y: Int, val size: TileSize, val content: TileContent.UsedApps, val shown: List<AppInfo>)
+    private class Item(
+        val x: Int,
+        val y: Int,
+        val size: TileSize,
+        val content: TileContent.UsedApps,
+        val shown: List<AppInfo>,
+        /** Each app's icon size, as "grow with use" gives it; small when null. */
+        val grown: List<TileSize>? = null,
+    )
 
     private fun tiles(name: String, theme: ThemeMode, items: List<Item>) {
         val icons = IconCache(RuntimeEnvironment.getApplication())
@@ -108,7 +121,7 @@ class UsedAppsScreenshotTest {
                 val c = (maxWidth + gap) / 4
                 items.forEachIndexed { i, item ->
                     val spec = TileSpec(i + 1L, item.size, item.content)
-                    val children = item.shown.take(UsedAppsRules.shown(spec)).mapIndexed { n, a -> usedAppChild(n, a) }
+                    val children = item.shown.take(UsedAppsRules.MAX_APPS).mapIndexed { n, a -> usedAppChild(n, a, item.grown?.getOrNull(n) ?: TileSize.SMALL) }
                     val tile = ResolvedTile(spec, null, ToolLabels.label(item.content), children)
                     Box(Modifier.offset(c * item.x, c * item.y).size(c * item.size.width - gap, c * item.size.height - gap)) {
                         ToolFace(tile, rememberTileMetrics(c), icons, open = false)
@@ -128,6 +141,55 @@ class UsedAppsScreenshotTest {
         Item(0, 8, TileSize.WIDE, TileContent.UsedApps(UsedAppsMode.RECENT), emptyList()),
     )
 
+    private val S = TileSize.SMALL
+    private val M = TileSize.MEDIUM
+
+    // Grown by use: one app clearly on top in the large tile, two near the top in the wide one, and
+    // more apps than fit, behind the plus.
+    private val grown = listOf(
+        Item(0, 0, TileSize.LARGE, TileContent.UsedApps(UsedAppsMode.MOST_USED, grow = true), apps, listOf(TileSize.WIDE, S, S, S, S)),
+        Item(0, 4, TileSize.WIDE, TileContent.UsedApps(UsedAppsMode.MOST_USED, grow = true), apps.drop(2), listOf(M, S, M, S)),
+        Item(0, 6, TileSize.WIDE, TileContent.UsedApps(UsedAppsMode.RECENT), apps.take(5)),
+    )
+
+    @Test
+    fun grownTiles() = tiles("used_apps_grown", ThemeMode.DARK, grown)
+
+    @Test
+    fun overflowBand() = capture("used_apps_more") {
+        val icons = IconCache(RuntimeEnvironment.getApplication())
+        BoxWithConstraints(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 40.dp)) {
+            val gap = 4.dp
+            val c = (maxWidth + gap) / 4
+            UsedAppsPanel(
+                apps = apps.drop(7),
+                columns = 4,
+                cell = c,
+                gap = gap,
+                icons = icons,
+                monochrome = false,
+                onOpen = { _, _ -> },
+                notifications = { if (it.label == "Messages") AppNotifications(3, emptyList()) else null },
+            )
+        }
+    }
+
+    @Test
+    fun anAppInsideFlipsToItsNotifications() = capture("used_apps_news") {
+        val icons = IconCache(RuntimeEnvironment.getApplication())
+        BoxWithConstraints(Modifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 40.dp)) {
+            val gap = 4.dp
+            val c = (maxWidth + gap) / 4
+            val spec = TileSpec(1, TileSize.WIDE, TileContent.UsedApps(UsedAppsMode.MOST_USED, grow = true))
+            val sizes = listOf(M, S, S, S, S)
+            val news = mapOf("WhatsApp" to AppNotifications(4, listOf(NotificationPreview("Ana", "on my way", 0))))
+            val tile = ResolvedTile(spec, null, ToolLabels.label(spec.content as TileContent.Tool), apps.take(5).mapIndexed { n, a -> usedAppChild(n, a, sizes[n]) })
+            Box(Modifier.size(c * 4 - gap, c * 2 - gap)) {
+                UsedAppsTile(tile, c, icons, monochrome = false, notifications = { news[it.label] }, flipped = true)
+            }
+        }
+    }
+
     @Test
     fun tileSizes() = tiles("used_apps_tiles", ThemeMode.DARK, sizes)
 
@@ -139,7 +201,10 @@ class UsedAppsScreenshotTest {
         val icons = IconCache(RuntimeEnvironment.getApplication())
         val sorted = apps.sortedBy { it.label.lowercase() }
         AppListContent(
-            rows = appListRows(sorted, "", 100L * 24 * 60 * 60 * 1000, listOf(app("Maps"), app("WhatsApp"), app("Gmail"), app("Spotify"), app("Camera"))),
+            rows = appListRows(
+                sorted, "", 100L * 24 * 60 * 60 * 1000,
+                UsedAppsGroup(UsedAppsMode.MOST_USED, listOf(app("Maps"), app("WhatsApp"), app("Gmail"), app("Spotify"), app("Camera"))),
+            ),
             listState = rememberLazyListState(),
             icons = icons,
             monochrome = true,
@@ -155,7 +220,7 @@ class UsedAppsScreenshotTest {
     @Test
     fun tileSettingsWithoutAccess() = capture("used_apps_settings_no_access") {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 40.dp)) {
-            val c = TileContent.UsedApps(UsedAppsMode.RECENT, 16)
+            val c = TileContent.UsedApps(UsedAppsMode.RECENT)
             UsedAppsSettings(c, TileSpec(1, TileSize.WIDE, c), {}, access = false)
         }
     }
@@ -163,7 +228,7 @@ class UsedAppsScreenshotTest {
     @Test
     fun tileSettingsWithAccess() = capture("used_apps_settings_access") {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 40.dp)) {
-            val c = TileContent.UsedApps(UsedAppsMode.MOST_USED)
+            val c = TileContent.UsedApps(UsedAppsMode.MOST_USED, grow = true)
             UsedAppsSettings(c, TileSpec(1, TileSize.LARGE, c), {}, access = true)
         }
     }
@@ -181,7 +246,7 @@ class UsedAppsScreenshotTest {
             DefaultHomeContent(HomeStep.ASK, "One UI Home", "set as default home app", {}, {})
             Spacer(Modifier.height(40.dp))
             // Back from the request without Metro as home: the home app setting instead.
-            DefaultHomeContent(HomeStep.SETTINGS, "One UI Home", "set as default home app", {}, {}, note = "last request: the phone opened a page instead of a dialog (result 0, 2140 ms)")
+            DefaultHomeContent(HomeStep.SETTINGS, "One UI Home", "set as default home app", {}, {})
             Spacer(Modifier.height(40.dp))
             // Metro is home: nothing at all.
             DefaultHomeContent(HomeStep.DONE, null, "set as default home app", {}, {})
