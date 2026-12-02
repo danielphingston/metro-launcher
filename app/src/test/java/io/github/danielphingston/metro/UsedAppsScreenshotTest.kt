@@ -55,6 +55,10 @@ import io.github.danielphingston.metro.ui.tiles.ToolFace
 import io.github.danielphingston.metro.ui.tiles.rememberTileMetrics
 import io.github.danielphingston.metro.ui.usedAppChild
 import org.junit.Rule
+import io.github.danielphingston.metro.ui.start.TileCustomiseSheet
+import io.github.danielphingston.metro.data.TileOptions
+import io.github.danielphingston.metro.ui.start.ToolSettings
+import androidx.compose.ui.test.onNodeWithText
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -231,6 +235,22 @@ class UsedAppsScreenshotTest {
             val c = TileContent.UsedApps(UsedAppsMode.MOST_USED, grow = true)
             UsedAppsSettings(c, TileSpec(1, TileSize.LARGE, c), {}, access = true)
         }
+    }
+
+    /** The whole customise sheet: the tile's own section and its surface, with no "show name" (it has no name on it). */
+    @Test
+    fun customiseSheet() {
+        val c = TileContent.UsedApps(UsedAppsMode.MOST_USED)
+        val spec = TileSpec(1, TileSize.MEDIUM, c)
+        capture("customise_used_apps") {
+            TileCustomiseSheet(
+                spec = spec, options = TileOptions.available(spec), startTransparency = 0,
+                onShowName = {}, onShowIcon = {}, onIconSource = {}, onPhoto = {}, onBackground = {},
+                onColour = {}, onTransparency = {}, onWidgetSettings = null, onDismiss = {},
+                tool = { ToolSettings(spec, onChange = {}, onData = {}, onChooseIcon = {}, onClearIcon = {}) },
+            )
+        }
+        rule.onNodeWithText("Show name").assertDoesNotExist()
     }
 
     @Test
