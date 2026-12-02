@@ -82,6 +82,13 @@ data class LauncherSettings(
     val monochromeIcons: Boolean = true,
     /** App list rows show the bare icon instead of the icon on an accent square. */
     val appListPlainIcons: Boolean = false,
+    /**
+     * A group of five used apps ([appListUsedMode]) at the top of the app list. On for fresh installs
+     * ([SettingsRepository.applyFirstRunDefaults]); a missing key (an existing install, an older backup) is off.
+     */
+    val appListMostUsed: Boolean = false,
+    /** Which apps that group shows: the most used over the week, or the latest opened. */
+    val appListUsedMode: UsedAppsMode = UsedAppsMode.MOST_USED,
     /** The backdrop of the alphabet scrubber's big letter. */
     val scrubberHighlight: ScrubberHighlight = ScrubberHighlight.CIRCLE,
     /** Where the scrubber's big letter appears. */
@@ -273,6 +280,8 @@ class SettingsRepository(private val context: Context) {
         val columns = intPreferencesKey("columns")
         val monochrome = booleanPreferencesKey("monochrome_icons")
         val appListPlainIcons = booleanPreferencesKey("app_list_plain_icons")
+        val appListMostUsed = booleanPreferencesKey("app_list_most_used")
+        val appListUsedMode = stringPreferencesKey("app_list_used_mode")
         val scrubberHighlight = stringPreferencesKey("scrubber_highlight")
         val scrubberHighlightPosition = stringPreferencesKey("scrubber_highlight_position")
         val scrubberPosition = intPreferencesKey("scrubber_position")
@@ -366,6 +375,8 @@ class SettingsRepository(private val context: Context) {
             columns = this[Keys.columns]?.let(LauncherSettings::clampColumns) ?: defaults.columns,
             monochromeIcons = this[Keys.monochrome] ?: defaults.monochromeIcons,
             appListPlainIcons = this[Keys.appListPlainIcons] ?: defaults.appListPlainIcons,
+            appListMostUsed = this[Keys.appListMostUsed] ?: defaults.appListMostUsed,
+            appListUsedMode = UsedAppsMode.fromId(this[Keys.appListUsedMode]) ?: defaults.appListUsedMode,
             scrubberHighlight = this[Keys.scrubberHighlight]?.let { runCatching { ScrubberHighlight.valueOf(it) }.getOrNull() }
                 ?: defaults.scrubberHighlight,
             scrubberHighlightPosition = this[Keys.scrubberHighlightPosition]
@@ -443,12 +454,19 @@ class SettingsRepository(private val context: Context) {
                 columnsSet = LauncherSettings.FIRST_RUN_PHONE_COLUMNS
             }
             if (it[Keys.sameGridAllLayouts] == null) it[Keys.sameGridAllLayouts] = true
+            if (it[Keys.appListMostUsed] == null) it[Keys.appListMostUsed] = true
         }
         return columnsSet
     }
     suspend fun setMonochromeIcons(enabled: Boolean) = context.metroDataStore.edit { it[Keys.monochrome] = enabled }
     suspend fun setAppListPlainIcons(enabled: Boolean) =
         context.metroDataStore.edit { it[Keys.appListPlainIcons] = enabled }
+
+    suspend fun setAppListMostUsed(enabled: Boolean) =
+        context.metroDataStore.edit { it[Keys.appListMostUsed] = enabled }
+
+    suspend fun setAppListUsedMode(mode: UsedAppsMode) =
+        context.metroDataStore.edit { it[Keys.appListUsedMode] = mode.id }
 
     suspend fun setIconPack(packageName: String?) =
         context.metroDataStore.edit { it[Keys.iconPack] = packageName.orEmpty() }

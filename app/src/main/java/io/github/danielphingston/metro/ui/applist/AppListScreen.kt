@@ -78,9 +78,11 @@ import io.github.danielphingston.metro.data.StartBackground
 import io.github.danielphingston.metro.data.TileContent
 import io.github.danielphingston.metro.data.TileIcon
 import io.github.danielphingston.metro.data.TileSize
+import io.github.danielphingston.metro.data.UsedAppsMode
 import io.github.danielphingston.metro.ui.tiles.rememberAppShortcutItems
 import io.github.danielphingston.metro.ui.AppLauncher
 import io.github.danielphingston.metro.ui.LauncherViewModel
+import io.github.danielphingston.metro.ui.UsedAppsGroup
 import io.github.danielphingston.metro.ui.components.ClickableRow
 import io.github.danielphingston.metro.ui.components.IconBox
 import io.github.danielphingston.metro.ui.components.ListStart
@@ -141,24 +143,36 @@ internal sealed interface AppListRow {
         override val key get() = "recent"
     }
 
-    /** An app in the list; [recent] marks its copy in the "recently added" group. */
-    data class App(val app: AppInfo, val recent: Boolean = false) : AppListRow {
-        override val key get() = "${if (recent) "r" else "a"}:${app.key.serialize()}"
+    /** The caption above the used apps group: [mode]'s name, "recent" or "most used". */
+    data class UsedHeader(val mode: UsedAppsMode) : AppListRow {
+        override val key get() = "most"
+    }
+
+    /** An app in the list; [recent] marks its copy in the "recently added" group, [mostUsed] in the used apps group. */
+    data class App(val app: AppInfo, val recent: Boolean = false, val mostUsed: Boolean = false) : AppListRow {
+        override val key get() = "${if (mostUsed) "m" else if (recent) "r" else "a"}:${app.key.serialize()}"
     }
 }
 
 /**
  * The rows for [apps] (sorted by label): search results while [query] is set, otherwise
- * "recently added" followed by the alphabetical groups.
+ * "recently added" at the very top, the used apps group ([used], already ranked; no apps when it
+ * is off), then the alphabetical groups. A ranked app no longer in [apps] (uninstalled since) is left out.
  */
-internal fun appListRows(apps: List<AppInfo>, query: String, now: Long): List<AppListRow> {
+internal fun appListRows(apps: List<AppInfo>, query: String, now: Long, used: UsedAppsGroup = UsedAppsGroup.NONE): List<AppListRow> {
     if (query.isNotBlank()) return apps.filter { AppGroups.matches(it.label, query) }.map { AppListRow.App(it) }
     val recent = AppGroups.recentlyAdded(apps, now)
     val grouped = apps.groupBy { AppGroups.groupOf(it.label) }.toSortedMap(compareBy { AppGroups.ALL.indexOf(it) })
+    val installed = apps.mapTo(HashSet()) { it.key }
+    val most = used.apps.filter { it.key in installed }.distinctBy { it.key }
     return buildList {
         if (recent.isNotEmpty()) {
             add(AppListRow.RecentHeader)
             recent.forEach { add(AppListRow.App(it, recent = true)) }
+        }
+        if (most.isNotEmpty()) {
+            add(AppListRow.UsedHeader(used.mode))
+            most.forEach { add(AppListRow.App(it, mostUsed = true)) }
         }
         grouped.forEach { (group, members) ->
             add(AppListRow.Header(group))
@@ -184,7 +198,8 @@ fun AppListScreen(viewModel: LauncherViewModel, state: AppListState, launcher: A
     val haptics = LocalHapticFeedback.current
     val colors = Metro.colors
 
-    val rows = remember(apps, state.query) { appListRows(apps, state.query, System.currentTimeMillis()) }
+    val used by viewModel.usedAppsGroup.collectAsStateWithLifecycle()
+    val rows = remember(apps, state.query, used) { appListRows(apps, state.query, System.currentTimeMillis(), used) }
     val scrubLetters = remember(rows) { rows.mapNotNull { (it as? AppListRow.Header)?.group } }
     val letters = remember(scrubLetters) { scrubLetters.toSet() }
 
@@ -310,6 +325,12 @@ internal fun AppListContent(
                             MetroType.caption,
                             color = Metro.colors.subtle,
                             modifier = Modifier.turnstile(LocalTurnstile.current, "recent").padding(top = 12.dp, bottom = 6.dp),
+                        )
+                        is AppListRow.UsedHeader -> MetroText(
+                            row.mode.label,
+                            MetroType.caption,
+                            color = Metro.colors.subtle,
+                            modifier = Modifier.turnstile(LocalTurnstile.current, "most").padding(top = 12.dp, bottom = 6.dp),
                         )
                         is AppListRow.App -> AppRow(
                             app = row.app,

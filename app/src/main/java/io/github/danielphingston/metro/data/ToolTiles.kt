@@ -238,7 +238,7 @@ object Countdowns {
 
 /** How tool tiles are saved in the layout's JSON; see [TileJson]. */
 internal object ToolJson {
-    val TYPES = setOf("routine", "countdown", "coin", "dice", "notes")
+    val TYPES = setOf("routine", "countdown", "coin", "dice", "notes", "usedApps")
 
     fun encode(c: TileContent.Tool, obj: JSONObject): JSONObject = when (c) {
         is TileContent.Routine -> obj.put("type", "routine").put("name", c.name).put("daily", c.daily)
@@ -254,6 +254,9 @@ internal object ToolJson {
                 if (c.penColor != 0) put("penColor", c.penColor)
                 if (c.penOnTile) put("penOnTile", true)
             }
+        // The choices only: never the apps, which are picked on the phone at draw time.
+        is TileContent.UsedApps -> obj.put("type", "usedApps").put("mode", c.mode.id).put("created", c.created)
+            .apply { if (c.grow) put("grow", true) }
     }
 
     fun decode(obj: JSONObject): TileContent.Tool? = decodeRaw(obj)?.let(ToolLimits::clean)
@@ -280,6 +283,12 @@ internal object ToolJson {
             inkId = inkIdOf(obj),
             penColor = obj.optInt("penColor", 0),
             penOnTile = obj.optBoolean("penOnTile"),
+            created = obj.optLong("created"),
+        )
+        // A mode this version doesn't know (a newer build's, a damaged backup): the default.
+        "usedApps" -> TileContent.UsedApps(
+            mode = UsedAppsMode.fromId(obj.optString("mode")) ?: UsedAppsRules.DEFAULT_MODE,
+            grow = obj.optBoolean("grow"),
             created = obj.optLong("created"),
         )
         else -> null
@@ -343,6 +352,7 @@ object ToolLabels {
         is TileContent.Coin -> "coin"
         is TileContent.Dice -> "dice"
         is TileContent.Notes -> c.name.ifBlank { c.style.label }
+        is TileContent.UsedApps -> c.mode.label
     }
 }
 
@@ -371,5 +381,6 @@ object ToolLimits {
             items = c.items.take(ITEMS).map { it.copy(text = it.text.take(ITEM)) },
             text = c.text.take(TEXT),
         )
+        is TileContent.UsedApps -> c
     }
 }

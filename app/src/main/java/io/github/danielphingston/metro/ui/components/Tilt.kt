@@ -148,6 +148,7 @@ private class TiltLayerNode(private val tilt: TiltNode) : Modifier.Node(), Layou
                 scaleX = tilt.scale
                 scaleY = tilt.scale
                 cameraDistance = 14f * density
+                flatWhileMoving(tilt.rotationX != 0f || tilt.rotationY != 0f || tilt.scale != 1f)
             }
         }
     }

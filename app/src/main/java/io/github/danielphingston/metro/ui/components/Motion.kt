@@ -28,6 +28,13 @@ data class Motion(
     fun duration(ms: Int): Int = (ms / speed).roundToInt().coerceAtLeast(1)
 
     companion object {
+        /**
+         * How long a tile takes to move to a new place on start, which is also how a folder's tiles
+         * come out of it, and how the apps of a most used apps tile glide, grow in and drop into
+         * its band.
+         */
+        const val TILE_MOVE_MS = 220
+
         /** A flip delay around [intervalMs]: ±40% random jitter, [random] being 0..1. */
         fun flipDelayMs(intervalMs: Long, random: Float): Long =
             (intervalMs * (0.6f + 0.8f * random.coerceIn(0f, 1f))).toLong()

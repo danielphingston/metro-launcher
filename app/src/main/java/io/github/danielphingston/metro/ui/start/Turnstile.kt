@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.danielphingston.metro.data.LaunchStyle
+import io.github.danielphingston.metro.ui.components.FlatInMotion
+import io.github.danielphingston.metro.ui.components.flatWhileMoving
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -492,7 +494,9 @@ fun Modifier.turnstile(state: TurnstileState, key: Any, boundsProvider: () -> Re
         val leaving = phase == TurnstilePhase.OUT
         // Coming back, the order is reversed: what left last returns first.
         val start = if (leaving) slot.delay else spec.returnStart(slot.delay)
-        val pose = spec.poseAt(spec.progress(state.clockMs, start), leaving)
+        val progress = spec.progress(state.clockMs, start)
+        val pose = spec.poseAt(progress, leaving)
+        flatWhileMoving(FlatInMotion.between(progress))
         rotationY = pose.rotationY
         translationY = pose.translationDp * density
         scaleX = pose.scale
@@ -527,6 +531,7 @@ fun Modifier.continuum(pager: PagerState, page: Int, enabled: Boolean = true): M
     if (offset == 0f || abs(offset) >= 1f) return@graphicsLayer
     // Mirrored for the left page, now hinged on its right edge, so it still leans toward you as it leaves.
     rotationY = abs(offset) * CONTINUUM_DEGREES
+    flatWhileMoving(true)
     // The projection is centred on the pivot, so every point of the page stays on its own side of
     // the hinge. Hinged on its far edge instead, the start page's near edge came toward the camera
     // and showed as a flickering strip down the side of the app list.

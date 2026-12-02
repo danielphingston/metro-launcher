@@ -50,6 +50,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
+import io.github.danielphingston.metro.ui.components.flatWhileMoving
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -205,6 +206,8 @@ internal fun ToolFace(
         is TileContent.Coin -> CoinTile(tile, m)
         is TileContent.Dice -> DiceTile(tile, m)
         is TileContent.Notes -> NotesTile(tile, m, open, onTick)
+        // On start it is drawn with its taps (see TileBody); here, as in the add panel, without.
+        is TileContent.UsedApps -> UsedAppsTile(tile, m.cellSize, icons, monochrome = false)
     }
 }
 
@@ -448,7 +451,7 @@ private fun FlipIn(key: Int, content: @Composable (Int) -> Unit) {
             angle.animateTo(0f, tween(motion.duration(200), easing = CubicBezierEasing(0.2f, 0.8f, 0.3f, 1f)))
         }
     }
-    Box(Modifier.fillMaxSize().graphicsLayer { rotationX = angle.value; cameraDistance = 12f * density }) { content(shown) }
+    Box(Modifier.fillMaxSize().graphicsLayer { rotationX = angle.value; cameraDistance = 12f * density; flatWhileMoving(angle.value != 0f) }) { content(shown) }
 }
 
 /**
@@ -505,6 +508,7 @@ internal fun CoinTile(tile: ResolvedTile, m: TileMetrics) {
                         // Each half turn shows the other side the right way up.
                         rotationX = ((angle + 90f) % 180f) - 90f
                         cameraDistance = 14f * density
+                        flatWhileMoving(angle != 0f)
                         val grow = 1f + 0.28f * lift
                         scaleX = grow
                         scaleY = grow

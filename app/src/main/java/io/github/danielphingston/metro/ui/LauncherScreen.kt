@@ -20,6 +20,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -29,7 +30,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.danielphingston.metro.data.AppInfo
 import io.github.danielphingston.metro.R
 import io.github.danielphingston.metro.data.BackgroundPhoto
@@ -69,6 +72,7 @@ import io.github.danielphingston.metro.ui.theme.Metro
 import io.github.danielphingston.metro.ui.theme.StartBackdrop
 import io.github.danielphingston.metro.ui.theme.startBackdrop
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -222,6 +226,16 @@ fun LauncherScreen(viewModel: LauncherViewModel) {
     // Leaving the launcher: write a tile edit still waiting out the save delay before the process can be killed.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.tileRepository.flush() }
 
+    // Usage for the most used apps tile and the app list group: read only while the launcher is in
+    // front (so the screen is on) and the page that shows them has settled, and only what is due.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, pager, viewModel) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            combine(snapshotFlow { pager.settledPage }, viewModel.usageNeeds) { page, _ -> page }
+                .collect { page -> viewModel.refreshUsage(startShown = page == 0, listShown = page == 1) }
+        }
+    }
+
     // A launcher never finishes on back: back only unwinds launcher UI state.
     BackHandler {
         when {
@@ -350,7 +364,7 @@ fun LauncherScreen(viewModel: LauncherViewModel) {
                 }
                 CoachMark.next(coachMarks, signals.place)?.let { hint -> CoachMarkBar(hint) { viewModel.coachMarkSeen(hint) } }
             }
-            if (onboarding) OnboardingScreen(settings, viewModel.onboarding::finish)
+            if (onboarding) OnboardingScreen(settings, viewModel.onboarding::finish, onSaveBeforeHomeAsk = viewModel.onboarding::saveBeforeHomeAsk)
         }
     }
 }

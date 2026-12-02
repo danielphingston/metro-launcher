@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Telephony
+import androidx.core.net.toUri
 
 /**
  * Packages of the user's default apps for common roles. Used to build the first-run start
@@ -26,6 +27,35 @@ data class DefaultApps(
     companion object {
         val EMPTY = DefaultApps()
 
+        /** Browsers people know, first if several are installed and none is the default. */
+        private val KNOWN_BROWSERS = listOf(
+            "com.android.chrome",
+            "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox",
+            "com.microsoft.emmx",
+            "com.brave.browser",
+            "com.opera.browser",
+            "com.duckduckgo.mobile.android",
+        )
+
+        /** Of the [installed] browsers, the one to pin when the phone has no default: a known one first, else the first. */
+        fun pickBrowser(installed: List<String>, ownPackage: String): String? {
+            val candidates = installed.filter { it != "android" && it != ownPackage }.distinct()
+            return KNOWN_BROWSERS.firstOrNull { it in candidates } ?: candidates.firstOrNull()
+        }
+
+        /**
+         * A browser to pin on the first run when none is the default (the phone asks which each time).
+         * Called once, on the first run only; null when no app opens web pages.
+         */
+        fun anyBrowser(context: Context): String? = try {
+            val intent = Intent(Intent.ACTION_VIEW, "https://example.com".toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+            val found = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            pickBrowser(found.mapNotNull { it.activityInfo?.packageName }, context.packageName)
+        } catch (_: RuntimeException) {
+            null
+        }
+
         fun resolve(context: Context): DefaultApps {
             val pm = context.packageManager
             fun resolve(intent: Intent): String? =
@@ -41,7 +71,7 @@ data class DefaultApps(
                 dialer = resolve(Intent(Intent.ACTION_DIAL)),
                 messaging = Telephony.Sms.getDefaultSmsPackage(context)
                     ?: resolve(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))),
-                browser = resolve(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))),
+                browser = resolve(Intent(Intent.ACTION_VIEW, "https://example.com".toUri())),
                 email = resolve(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))),
                 camera = resolve(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
                 calendar = category(Intent.CATEGORY_APP_CALENDAR),

@@ -1,5 +1,8 @@
 package io.github.danielphingston.metro.ui.start
 
+import io.github.danielphingston.metro.data.AppKey
+import io.github.danielphingston.metro.data.TileContent
+import io.github.danielphingston.metro.data.TileSize
 import io.github.danielphingston.metro.data.TileSpan
 import io.github.danielphingston.metro.data.TileSpec
 import kotlin.math.roundToInt
@@ -63,6 +66,26 @@ object TilePlacement {
             settled += slot
         }
         return slots.map { Placement(it.x, it.y, it.width, it.height) }
+    }
+
+    /**
+     * [specs] with [apps] pinned across the top as app tiles at their sizes, biggest first so they
+     * pack with no gaps ([TileGrid.pack]), and everything else moved down below them. An app already
+     * pinned at the top level moves up instead of showing twice; one inside a folder stays there.
+     * New tiles take ids from [firstId] on.
+     */
+    fun pinOnTop(specs: List<TileSpec>, apps: List<Pair<AppKey, TileSize>>, columns: Int, firstId: Long): List<TileSpec> {
+        if (apps.isEmpty()) return specs
+        val keys = apps.mapTo(HashSet()) { it.first }
+        val rest = specs.filterNot { (it.content as? TileContent.App)?.app in keys }
+        val ordered = apps.sortedByDescending { it.second.width * it.second.height }
+        val spots = TileGrid.pack(ordered.map { it.second }, columns)
+        val height = TileGrid.rows(spots)
+        val pinned = ordered.mapIndexed { i, (key, size) ->
+            TileSpec(firstId + i, size, TileContent.App(key), x = spots[i].x, y = spots[i].y)
+        }
+        val moved = rest.map { if (it.isPlaced) it.copy(y = it.y + height) else it }
+        return settle(pinned + moved, columns)
     }
 
     /** [specs] with their positions replaced by the [layout] they settle into. */

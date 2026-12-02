@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.danielphingston.metro.BuildConfig
 import io.github.danielphingston.metro.MetroApplication
@@ -70,12 +71,14 @@ import io.github.danielphingston.metro.data.ThemeMode
 import io.github.danielphingston.metro.live.CalendarSource
 import io.github.danielphingston.metro.live.NotificationAccess
 import io.github.danielphingston.metro.ui.LARGE_SCREEN_DP
+import io.github.danielphingston.metro.ui.MainActivity
 import io.github.danielphingston.metro.ui.components.MetroButton
 import io.github.danielphingston.metro.ui.components.MetroChoice
 import io.github.danielphingston.metro.ui.components.MetroText
 import io.github.danielphingston.metro.ui.components.MetroToggle
 import io.github.danielphingston.metro.ui.components.applySystemBars
 import io.github.danielphingston.metro.ui.components.metroTilt
+import io.github.danielphingston.metro.ui.onboarding.Onboarding
 import io.github.danielphingston.metro.ui.theme.Metro
 import io.github.danielphingston.metro.ui.theme.MetroAccents
 import io.github.danielphingston.metro.ui.theme.MetroTheme
@@ -83,15 +86,39 @@ import io.github.danielphingston.metro.ui.theme.MetroType
 import io.github.danielphingston.metro.ui.tiles.PeopleSettingsSection
 import io.github.danielphingston.metro.ui.tiles.PhotosSettingsSection
 import io.github.danielphingston.metro.ui.tiles.WeatherSettingsSection
+import kotlinx.coroutines.launch
 
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repository = (application as MetroApplication).settings
         val initialPage = SettingsPage.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_PAGE) }
+        // Opened from the app drawer before setup has run (the usual first open, before Metro is
+        // home): setup opens instead, on the launcher, and this screen never shows.
+        val fromDrawer = savedInstanceState == null && initialPage == null &&
+            intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        var checked by mutableStateOf(!fromDrawer)
+        if (fromDrawer) {
+            lifecycleScope.launch {
+                // A store that can't be read leaves settings as they open, never a crash.
+                val pending = try {
+                    Onboarding.pending(this@SettingsActivity, repository)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
+                }
+                if (pending) {
+                    startActivity(Intent(this@SettingsActivity, MainActivity::class.java))
+                    finish()
+                } else {
+                    checked = true
+                }
+            }
+        }
         setContent {
             val settings by repository.settings.collectAsState(initial = null)
-            val current = settings ?: return@setContent
+            val current = settings?.takeIf { checked } ?: return@setContent
             MetroTheme(current) {
                 val colors = Metro.colors
                 LaunchedEffect(colors) {
@@ -131,7 +158,7 @@ internal fun <T> rememberOnResume(read: () -> T): T {
  */
 internal enum class SettingsPage(val title: String, val summary: String, val parent: SettingsPage? = null, val plus: Boolean = false) {
     START("start", "layouts, tiles per row, padding, background, tile colour"),
-    APP_LIST("app list", "plain icons, scrubber highlight and position"),
+    APP_LIST("app list", "your apps on top, plain icons, scrubber highlight and position"),
     SEARCH("search", "search engine, pull distance, smart search"),
     APPEARANCE("appearance", "theme, accent colour, themed icons, icon pack"),
     ANIMATIONS("animations", "launch animation, speed, tilt, live tile flips"),
@@ -262,6 +289,12 @@ private fun SettingsMenu(
             Spacer(Modifier.height(24.dp))
             return@Column
         }
+        // While Metro isn't the home app the ask comes first; the system request goes up only on a tap.
+        DefaultHomeSection(
+            "set as default home app",
+            header = { MetroText("default home app", MetroType.sectionTitle.copy(fontSize = 30.sp), maxLines = 1) },
+            footer = { Spacer(Modifier.height(20.dp)) },
+        )
         val app = LocalContext.current.applicationContext as? MetroApplication
         val unlocked = app?.purchases?.quickTilesUnlocked?.collectAsState()?.value ?: true
         SettingsPage.menu.forEach { entry ->

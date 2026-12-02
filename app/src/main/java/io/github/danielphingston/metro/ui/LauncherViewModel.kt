@@ -21,6 +21,7 @@ import io.github.danielphingston.metro.data.DefaultApps
 import io.github.danielphingston.metro.data.DefaultLayout
 import io.github.danielphingston.metro.data.IconCache
 import io.github.danielphingston.metro.data.PhotoAccess
+import io.github.danielphingston.metro.data.AppKey
 import io.github.danielphingston.metro.data.LauncherSettings
 import io.github.danielphingston.metro.data.HistoryData
 import io.github.danielphingston.metro.data.Purchases
@@ -38,6 +39,9 @@ import io.github.danielphingston.metro.data.TileRepository
 import io.github.danielphingston.metro.data.TileSize
 import io.github.danielphingston.metro.data.TileSpan
 import io.github.danielphingston.metro.data.TileSpec
+import io.github.danielphingston.metro.data.UsageSnapshot
+import io.github.danielphingston.metro.data.UsedAppsMode
+import io.github.danielphingston.metro.data.UsedAppsRules
 import io.github.danielphingston.metro.ui.tiles.acquireTileResources
 import io.github.danielphingston.metro.live.AppNotifications
 import io.github.danielphingston.metro.live.feed.FeedAddress
@@ -61,6 +65,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -79,6 +86,23 @@ data class ResolvedTile(
     val label: String,
     val children: List<ResolvedTile> = emptyList(),
 )
+
+/**
+ * A most used apps tile's [i]th app, drawn as a child at [size] (its icon's size when the tile grows
+ * by use); its negative id never meets a saved tile's.
+ */
+internal fun usedAppChild(i: Int, app: AppInfo, size: TileSize = TileSize.SMALL) =
+    ResolvedTile(TileSpec(-(i + 1L), size, TileContent.App(app.key)), app, app.label)
+
+/** What start's most used apps tiles are drawn from: the reads, and the apps ranked for each mode in use. */
+private data class UsedAppsRanking(val usage: UsageSnapshot, val history: HistoryData, val byMode: Map<UsedAppsMode, List<AppInfo>>)
+
+/** The app list's used apps group: which [mode] it shows, and its [apps] (none while it is off). */
+data class UsedAppsGroup(val mode: UsedAppsMode, val apps: List<AppInfo>) {
+    companion object {
+        val NONE = UsedAppsGroup(UsedAppsMode.MOST_USED, emptyList())
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -168,8 +192,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** The saved assistant choice (null: never chose); a change re-resolves the assistant tile. */
     private val assistantStored: Flow<String?> = metro.settings.settings.map { it.assistant }.distinctUntilChanged()
 
+    /** This profile's serial; it never changes while the process lives. */
+    private val ownSerial: Long by lazy { UserSerials.of(getApplication(), android.os.Process.myUserHandle()) }
+
+    /**
+     * Metro's launch records, all the used apps rankings read from the history: a search or a
+     * "search in" pick changes nothing here, so it never re-ranks or redraws start.
+     */
+    private val launchRecords: Flow<HistoryData> = metro.searchHistory.data
+        .map { HistoryData(launchCounts = it.launchCounts, lastLaunched = it.lastLaunched) }
+        .distinctUntilChanged()
+
+    /**
+     * Start's most used apps tiles' apps, ranked once per mode in use and off the main thread (a
+     * launch re-ranks them while its animation runs). Null while start has no such tile.
+     */
+    private val usedAppsRanked: Flow<UsedAppsRanking?> = metro.tiles.tiles
+        .map { specs -> specs.orEmpty().mapNotNullTo(HashSet()) { (it.content as? TileContent.UsedApps)?.mode } }
+        .distinctUntilChanged()
+        .flatMapLatest { modes ->
+            if (modes.isEmpty()) {
+                flowOf(null)
+            } else {
+                combine(metro.apps.apps, metro.appUsage.snapshot, launchRecords) { apps, usage, history ->
+                    val own = getApplication<Application>().packageName
+                    UsedAppsRanking(usage, history, modes.associateWith { UsedAppsRules.rank(it, apps.orEmpty(), usage, history, ownSerial, own, UsedAppsRules.MAX_APPS) })
+                }.flowOn(Dispatchers.Default)
+            }
+        }
+
     /** Null while loading, so the start screen can tell "empty" from "not ready yet". */
-    val tiles: StateFlow<List<ResolvedTile>?> = combine(metro.tiles.tiles, metro.apps.apps, assistantStored, metro.layouts.layouts) { specs, apps, assistantSetting, layouts ->
+    val tiles: StateFlow<List<ResolvedTile>?> = combine(metro.tiles.tiles, metro.apps.apps, assistantStored, metro.layouts.layouts, usedAppsRanked) { specs, apps, assistantSetting, layouts, used ->
         if (specs == null || apps == null) return@combine null
         val byKey = apps.associateBy { it.key }
         // An app update can rename its launcher activity; fall back to the package's main entry.
@@ -206,10 +259,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             TileContent.Tracking -> ResolvedTile(spec, null, "tracking")
             is TileContent.Feed -> ResolvedTile(spec, null, FeedAddress.label(c.urls))
             is TileContent.LayoutSwitch -> ResolvedTile(spec, null, LayoutSwitchTiles.label(c, layouts))
+            is TileContent.UsedApps -> {
+                val usage = used?.usage ?: UsageSnapshot()
+                val history = used?.history ?: HistoryData()
+                // Ranked from the installed apps only (a removed, disabled or work-profile-gone app is
+                // not there to show), as they are now: the ranking may be a moment behind the app list.
+                val ranked = used?.byMode?.get(c.mode).orEmpty().mapNotNull { byKey[it.key] }
+                val sizes = if (c.grow) grownSizes(spec, ranked, usage, history) else ranked.map { TileSize.SMALL }
+                ResolvedTile(spec, null, ToolLabels.label(c), ranked.mapIndexed { i, app -> usedAppChild(i, app, sizes[i]) })
+            }
             is TileContent.Tool -> ResolvedTile(spec, null, ToolLabels.label(c))
         }
+        // Icon sizes of tiles that are gone are not needed again.
+        grownBefore.keys.retainAll(specs.mapTo(HashSet()) { it.id })
         specs.mapNotNull(::resolve)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * Each growing tile's icon sizes at the last ranking, by app, so an app on the edge of a size
+     * keeps it (see [UsedAppsRules.grownSizes]). Only touched from the tiles flow, one ranking at a time.
+     */
+    private val grownBefore = HashMap<Long, Map<AppKey, TileSize>>()
+
+    private fun grownSizes(spec: TileSpec, ranked: List<AppInfo>, usage: UsageSnapshot, history: HistoryData): List<TileSize> {
+        val (columns, rows) = UsedAppsRules.grid(spec.width, spec.height)
+        val before = grownBefore[spec.id].orEmpty()
+        val sizes = UsedAppsRules.grownSizes(
+            UsedAppsRules.weights(ranked, usage, history, ownSerial),
+            UsedAppsRules.largestIcon(columns, rows),
+            ranked.map { before[it.key] },
+        )
+        grownBefore[spec.id] = ranked.indices.associate { ranked[it].key to sizes[it] }
+        return sizes
+    }
 
     private val _calendarGranted = MutableStateFlow(CalendarSource.hasPermission(application))
     val calendarGranted: StateFlow<Boolean> = _calendarGranted.asStateFlow()
@@ -234,7 +316,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 // Only a fresh install gets these; existing installs and restored backups keep what they stored.
                 val large = application.resources.configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP
                 metro.settings.applyFirstRunDefaults(large)?.let(metro.tiles::setColumns)
-                metro.tiles.replaceAll(DefaultLayout.build(apps, metro.apps.defaults.value, application.packageName))
+                val defaults = metro.apps.defaults.value.let { d ->
+                    // No default browser (the phone asks each time): still pin one the user has.
+                    if (d.browser != null) d else d.copy(browser = withContext(Dispatchers.IO) { DefaultApps.anyBrowser(application) })
+                }
+                metro.tiles.replaceAll(DefaultLayout.build(apps, defaults, application.packageName))
             }
         }
     }
@@ -266,6 +352,49 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** Recent searches and launch counts for the empty search. */
     val searchHistory: StateFlow<HistoryData> = metro.searchHistory.data
 
+    /** The app list's used apps group: five apps in the chosen order while the setting is on, else none. */
+    val usedAppsGroup: StateFlow<UsedAppsGroup> = settings.map { if (it.appListMostUsed) it.appListUsedMode else null }.distinctUntilChanged()
+        .flatMapLatest { mode ->
+            if (mode == null) {
+                flowOf(UsedAppsGroup.NONE)
+            } else {
+                // Ranked off the main thread: a launch re-ranks it while its animation runs.
+                combine(metro.apps.apps, metro.appUsage.snapshot, launchRecords) { apps, usage, history ->
+                    UsedAppsGroup(
+                        mode,
+                        UsedAppsRules.rank(mode, apps.orEmpty(), usage, history, ownSerial, getApplication<Application>().packageName, UsedAppsRules.GROUP_COUNT),
+                    )
+                }.flowOn(Dispatchers.Default)
+            }
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UsedAppsGroup.NONE)
+
+    /** The app list group's mode, null while it is off. */
+    private val LauncherSettings.listUsedMode: UsedAppsMode? get() = appListUsedMode.takeIf { appListMostUsed }
+
+    /** What the usage reads serve: the modes of start's most used apps tiles, and the app list group's mode. */
+    val usageNeeds: Flow<Pair<Set<UsedAppsMode>, UsedAppsMode?>> = combine(
+        metro.tiles.tiles.map { specs -> specs.orEmpty().mapNotNullTo(HashSet()) { (it.content as? TileContent.UsedApps)?.mode } },
+        settings.map { it.listUsedMode },
+        ::Pair,
+    ).distinctUntilChanged()
+
+    /** Whether anything shows used apps: a most used apps tile on start, or the app list group. */
+    private val usedAppsInUse: Boolean
+        get() = settings.value.appListMostUsed || metro.tiles.tiles.value.orEmpty().any { it.content is TileContent.UsedApps }
+
+    /**
+     * Reads usage that is due for what is on screen: [startShown] while start is in front, [listShown]
+     * while the app list is. Called only from the screen while it is visible; nothing is read otherwise.
+     */
+    fun refreshUsage(startShown: Boolean, listShown: Boolean) {
+        val modes = metro.tiles.tiles.value.orEmpty().mapNotNullTo(HashSet()) { (it.content as? TileContent.UsedApps)?.mode }
+        val (week, today) = UsedAppsRules.readsWanted(startShown, listShown, modes, settings.value.listUsedMode)
+        if (!week && !today) return
+        viewModelScope.launch(Dispatchers.IO) { metro.appUsage.refresh(week, today) }
+    }
+
     /** Counts one use of the "search in" target [id] (see SearchInOrdering) to order the results strip. */
     fun recordSearchInUse(id: String) = metro.searchHistory.recordSearchInUse(id)
 
@@ -277,7 +406,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun launch(app: AppInfo, bounds: Rect?, options: Bundle?): Boolean {
         val started = metro.apps.launch(app, bounds, options)
-        if (started && suggestionsOn) metro.searchHistory.recordLaunch(app)
+        // Kept for search's suggestions, and for the most used apps without usage access.
+        if (started && (suggestionsOn || usedAppsInUse)) metro.searchHistory.recordLaunch(app)
         return started
     }
     fun openAppInfo(app: AppInfo) = metro.apps.openAppInfo(app)

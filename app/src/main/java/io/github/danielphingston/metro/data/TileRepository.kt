@@ -152,6 +152,18 @@ sealed interface TileContent {
         val penOnTile: Boolean = false,
         val created: Long = 0,
     ) : Tool
+
+    /**
+     * Apps picked from use (see [UsedAppsRules]): the latest opened, or the most used over the last
+     * week, as many as the tile fits and the rest behind a plus. With [grow] the icons of the apps
+     * used most are larger ([UsedAppsRules.grownSizes]). Only these choices are stored, never the
+     * apps, so a layout or a backup can't name an app that is gone.
+     */
+    data class UsedApps(
+        val mode: UsedAppsMode = UsedAppsRules.DEFAULT_MODE,
+        val grow: Boolean = false,
+        val created: Long = 0,
+    ) : Tool
 }
 
 /** The two kinds of notes tile. [id] is saved in the layout, so it must never change. */
@@ -487,6 +499,11 @@ class TileRepository(
         if (content !is TileContent.Widget && content !is TileContent.Tool && list.flatten().any { it.content == content }) return null
         val id = nextId(list)
         return TilePlacement.settle(list + TileSpec(id, size, content, span = span), columnCount) to id
+    }
+
+    /** Pins [apps] across the top of start at their sizes (see [TilePlacement.pinOnTop]); for setup. */
+    fun pinOnTop(apps: List<Pair<AppKey, TileSize>>) = _tiles.update { list ->
+        list?.let { TilePlacement.pinOnTop(it, apps, columnCount, nextId(it)) }
     }
 
     fun isPinned(content: TileContent): Boolean = _tiles.value.orEmpty().flatten().any { it.content == content }

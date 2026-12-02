@@ -98,6 +98,8 @@ class BackupTest {
                 throw AssertionError("${file.name} no longer imports", e)
             }
             val settings = repository.settingsOf(prefs)
+            // Every shipped backup is from before the app list's "most used" group: it restores with the group off.
+            assertFalse("${file.name} turns on the most used group", settings.appListMostUsed)
             // These expectations describe the fixture; format-1.json must always read this way.
             if (file.name == "format-1.json") {
                 assertEquals(ThemeMode.LIGHT, settings.theme)

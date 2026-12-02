@@ -15,6 +15,7 @@ import io.github.danielphingston.metro.data.StartBackground
 import io.github.danielphingston.metro.data.StartEdit
 import io.github.danielphingston.metro.data.TileContent
 import io.github.danielphingston.metro.data.TileJson
+import io.github.danielphingston.metro.data.UsedAppsMode
 import io.github.danielphingston.metro.data.TileLook
 import io.github.danielphingston.metro.data.TileLooks
 import io.github.danielphingston.metro.data.TileOption
@@ -367,6 +368,19 @@ class TileOptionsTest {
     fun everyQuickSettingOffersItsNameAndSurface() {
         assertEquals(6, QuickSettingKind.entries.size)
         for (kind in QuickSettingKind.entries) assertEquals(kind.name, nameAndSurface, options(TileContent.QuickSetting(kind)))
+    }
+
+    @Test
+    fun theMostUsedAppsTileHasNoNameToShowOrHide() {
+        val content = TileContent.UsedApps(UsedAppsMode.MOST_USED)
+        assertFalse(TileOption.SHOW_NAME in options(content))
+        assertTrue(TileOption.TOOL in options(content))
+        assertTrue(surface.all { it in options(content) })
+        // The other tool tiles keep it.
+        assertTrue(TileOption.SHOW_NAME in options(TileContent.Dice(2, 6)))
+        // A name hidden before the option went away still restores from a backup, and changes nothing.
+        val stored = listOf(TileSpec(1, TileSize.MEDIUM, content, hideName = true))
+        assertEquals(stored, roundTrip(stored))
     }
 
     @Test

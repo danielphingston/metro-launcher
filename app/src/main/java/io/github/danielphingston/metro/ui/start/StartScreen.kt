@@ -1,6 +1,7 @@
 package io.github.danielphingston.metro.ui.start
 
 import android.os.SystemClock
+import io.github.danielphingston.metro.data.AppInfo
 import io.github.danielphingston.metro.data.LayoutShortcuts
 import io.github.danielphingston.metro.data.StartEdit
 import io.github.danielphingston.metro.data.TileLooks
@@ -154,6 +155,11 @@ import io.github.danielphingston.metro.ui.tiles.LayoutSwitchTile
 import io.github.danielphingston.metro.ui.tiles.LayoutSwitchTiles
 import io.github.danielphingston.metro.ui.tiles.widgetCustomActions
 import io.github.danielphingston.metro.ui.tiles.ToolFace
+import io.github.danielphingston.metro.live.AppNotifications
+import io.github.danielphingston.metro.ui.tiles.UsedAppsPanel
+import io.github.danielphingston.metro.ui.tiles.UsedAppsTile
+import io.github.danielphingston.metro.ui.tiles.opensWhole
+import io.github.danielphingston.metro.ui.tiles.usedAppsOverflow
 import io.github.danielphingston.metro.ui.tiles.ToolTaps
 import io.github.danielphingston.metro.ui.tiles.canWriteOnTile
 import androidx.compose.ui.input.pointer.PointerType
@@ -223,6 +229,11 @@ class StartState(val scroll: ScrollState) {
 
     /** Folder (or notes tile, which opens the same way) currently expanded on the start screen, if any. */
     var openFolderId by mutableStateOf<Long?>(null)
+
+    /** Opens a folder-like tile in place, or closes it when it is the one open. */
+    fun toggleFolder(id: Long) {
+        openFolderId = if (openFolderId == id) null else id
+    }
 
     /**
      * The open notes tile's changes while it is being edited (see [NotesPanel]), and that tile;
@@ -423,9 +434,11 @@ fun StartScreen(
 
     // Live sources run only when a tile needs them and only while the launcher is visible
     // (collectAsStateWithLifecycle stops collecting below STARTED).
-    val openFolder = tiles.firstOrNull { it.spec.id == state.openFolderId && (it.spec.content is TileContent.Folder || it.spec.content is TileContent.Notes) }
+    val openFolder = tiles.firstOrNull { it.spec.id == state.openFolderId && FolderLayout.opens(it.spec.content) }
     val openNotes = openFolder?.spec?.content as? TileContent.Notes
-    val openChildren = openFolder?.children.orEmpty()
+    // An open most used apps tile shows the apps it had no room for; they are icons, not hosted tiles.
+    val openUsedApps = openFolder?.takeIf { it.spec.content is TileContent.UsedApps }?.let(::usedAppsOverflow).orEmpty()
+    val openChildren = if (openFolder?.spec?.content is TileContent.UsedApps) emptyList() else openFolder?.children.orEmpty()
     // An open folder's children are live tiles like any other; a closed folder shows only icons.
     val appPackages = (tiles + openChildren).mapNotNull { it.spec.appKey?.packageName }
     val needsClock = appPackages.any { it == defaults.clock || it == defaults.calendar }
@@ -456,6 +469,7 @@ fun StartScreen(
     // The live states (clock, events, media, notifications) are only read when this runs, which
     // the tiles do from their own composition: a notification or a clock tick recomposes the
     // tiles it concerns, not the whole screen.
+    val appNews: (AppInfo) -> AppNotifications? = { app -> notifications[app.key.notificationKey] }
     val liveFor: (ResolvedTile) -> LiveContent? = { tile ->
         val key = tile.spec.appKey
         if (tile.spec.content == TileContent.Assistant && !quickUnlocked) {
@@ -606,8 +620,9 @@ fun StartScreen(
                 NotesPanelSize.rows(noteDraft ?: notes, noteDraft != null, noteCell, noteCell * columns - TileGap, textMeasurer, density)
             }
         }
-        val layout = remember(settled, openIndex, openChildren.map { it.spec.size }, columns, noteRows) {
-            FolderLayout.compute(settled, openIndex, openChildren.map { it.spec.size }, columns, noteRows)
+        val bandRows = noteRows ?: openUsedApps.takeIf { it.isNotEmpty() }?.let { (it.size + columns - 1) / columns }
+        val layout = remember(settled, openIndex, openChildren.map { it.spec.size }, columns, bandRows) {
+            FolderLayout.compute(settled, openIndex, openChildren.map { it.spec.size }, columns, bandRows)
         }
         val placements = layout.tiles
         // Where the tile being resized would land, snapped to the grid.
@@ -667,9 +682,11 @@ fun StartScreen(
                 else -> Unit
             }
         }
-        // A folder that was unpinned or dissolved while open no longer has anything to show.
-        LaunchedEffect(openFolder, loadedTiles) {
-            if (loadedTiles != null && openFolder == null) state.openFolderId = null
+        // A folder that was unpinned or dissolved while open no longer has anything to show, nor does
+        // a most used apps tile once everything fits on it: closed, so its plus opens it afresh later.
+        val usedAppsEmpty = openFolder?.spec?.content is TileContent.UsedApps && openUsedApps.isEmpty()
+        LaunchedEffect(openFolder, loadedTiles, usedAppsEmpty) {
+            if (loadedTiles != null && (openFolder == null || usedAppsEmpty)) state.openFolderId = null
         }
         // Opening a folder near the bottom scrolls its children into view.
         LaunchedEffect(openFolder?.spec?.id) {
@@ -687,12 +704,15 @@ fun StartScreen(
         // so the live sources are read there, not by this composition.
         val liveTiles by rememberUpdatedState(tiles.zip(placements) + openChildren.zip(layout.children))
         val currentLiveFor by rememberUpdatedState(liveFor)
+        val currentAppNews by rememberUpdatedState(appNews)
         val visibleLiveIds by remember {
             derivedStateOf {
                 val top = state.scroll.value - topInsetPx
                 liveTiles.filter { (tile, p) ->
                     p.y * cellPx < top + viewportPx && (p.y + p.height) * cellPx > top && when (tile.spec.content) {
                         TileContent.Weather, TileContent.Photos, TileContent.People, is TileContent.Feed -> tile.spec.size != TileSize.SMALL
+                        // Flips one app inside at a time, to its notifications.
+                        is TileContent.UsedApps -> tile.children.any { child -> (child.app?.let(currentAppNews)?.count ?: 0) > 0 }
                         else -> currentLiveFor(tile)?.hasBack(tile.spec.size) == true
                     }
                 }.map { it.first.spec.id }
@@ -782,6 +802,10 @@ fun StartScreen(
             onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
             onDoubleTap = if (ToolTaps.hasDoubleTap(tile.spec.content)) ({ ToolTaps.undo(view, tile.spec.id, viewModel::updateTool) }) else null,
             onNoteTick = if (tile.spec.content is TileContent.Notes) ({ i -> tickNote(tile.spec.id, i) }) else null,
+            onOpenApp = if (tile.spec.content is TileContent.UsedApps) ({ app, bounds -> launcher.launch(app, bounds) }) else null,
+            onExpand = if (tile.spec.content is TileContent.UsedApps) ({ state.toggleFolder(tile.spec.id) }) else null,
+            appNews = appNews,
+            showNewsContent = settings.showNotificationContent,
             appearFrom = appearFrom,
             onRemoveFromFolder = onRemoveFromFolder,
             onDragMove = onDragMove,
@@ -859,6 +883,19 @@ fun StartScreen(
                 val folderPlacement = openIndex?.let { placements[it] }
                 if (layout.region != null && folderPlacement != null) {
                     FolderRegion(layout.region, folderPlacement, columns, cell, TileGap, leftPadding, rightPadding)
+                }
+                if (layout.region != null && openUsedApps.isNotEmpty()) {
+                    UsedAppsPanel(
+                        apps = openUsedApps,
+                        columns = columns,
+                        cell = cell,
+                        gap = TileGap,
+                        icons = viewModel.icons,
+                        monochrome = settings.monochromeIcons,
+                        onOpen = { app, bounds -> launcher.launch(app, bounds) },
+                        modifier = Modifier.offset(y = cell * layout.region.y),
+                        notifications = appNews,
+                    )
                 }
                 val notesTile = openFolder?.takeIf { openNotes != null }
                 if (layout.region != null && notesTile != null && openNotes != null) {
@@ -1228,6 +1265,13 @@ internal fun TileHost(
     onDoubleTap: (() -> Unit)? = null,
     /** Ticks a notes item shown on the tile, by its index. */
     onNoteTick: ((Int) -> Unit)? = null,
+    /** Opens an app from its icon on a most used apps tile. */
+    onOpenApp: ((AppInfo, Rect?) -> Unit)? = null,
+    /** Shows the apps a most used apps tile had no room for. */
+    onExpand: (() -> Unit)? = null,
+    /** An app's notifications, for the apps inside a most used apps tile. */
+    appNews: (AppInfo) -> AppNotifications? = { null },
+    showNewsContent: Boolean = false,
     onDragMove: () -> Unit = {},
     /** Where a folder's child slides out from when the folder opens. */
     appearFrom: IntOffset? = null,
@@ -1251,6 +1295,10 @@ internal fun TileHost(
     val folder = tile.spec.content as? TileContent.Folder
     // A hosted widget does its own touch handling and accessibility, and is never flipped or tilted.
     val isWidget = tile.spec.content is TileContent.Widget
+    // The apps in a most used apps tile tilt and swing on their own; the tile as a whole doesn't.
+    val ownMotion = tile.spec.content is TileContent.UsedApps
+    // A small one is tapped as a whole, so it tilts as a whole too; a larger one's apps tilt on their own.
+    val ownTilt = ownMotion && !opensWhole(tile)
     val widgetActions = widgetCustomActions(tile, placement, columns, cell.value, onSetSpan)
     val target = IntOffset((placement.x * cellPx).roundToInt(), (placement.y * cellPx).roundToInt())
     val position = remember { Animatable(appearFrom ?: target, IntOffset.VectorConverter) }
@@ -1265,7 +1313,7 @@ internal fun TileHost(
                 position.snapTo(IntOffset(it.x.roundToInt(), it.y.roundToInt()))
             }
         } else {
-            position.animateTo(target, tween(220))
+            position.animateTo(target, tween(Motion.TILE_MOVE_MS))
         }
     }
     val selected = state.selectedId == id
@@ -1337,7 +1385,8 @@ internal fun TileHost(
                 this.alpha = alpha
             }
             .trackBounds(tracker)
-            .turnstile(LocalTurnstile.current, id) { tracker.bounds() }
+            // A most used apps tile swings its surface and each app inside on their own.
+            .then(if (ownMotion) Modifier else Modifier.turnstile(LocalTurnstile.current, id) { tracker.bounds() })
             .semantics(mergeDescendants = !isWidget) {
                 contentDescription = buildString {
                     if (folder != null) append("${tile.label}, folder, ${tile.children.size} items") else append(tile.label)
@@ -1456,7 +1505,7 @@ internal fun TileHost(
                 )
             }
             // Constant for a tile, so edit mode (which turns the tilt off) never reshapes the modifier chain mid-gesture.
-            .then(if (isWidget) Modifier else Modifier.metroTilt(enabled = !state.editing && !penWritable)),
+            .then(if (isWidget || ownTilt) Modifier else Modifier.metroTilt(enabled = !state.editing && !penWritable)),
     ) {
         TileColourScope(tile, icons) {
             TileBody(
@@ -1464,6 +1513,10 @@ internal fun TileHost(
                 editing = state.editing || state.grouping,
                 onWidgetLongPress = { onLongPress(); state.select(id) },
                 onNoteTick = onNoteTick,
+                onOpenApp = onOpenApp,
+                onExpand = onExpand,
+                appNews = appNews,
+                showNewsContent = showNewsContent,
             )
         }
         if (groupAnchor) Box(Modifier.fillMaxSize().border(2.dp, Metro.colors.foreground))
@@ -1604,6 +1657,10 @@ private fun TileBody(
     editing: Boolean,
     onWidgetLongPress: () -> Unit,
     onNoteTick: ((Int) -> Unit)? = null,
+    onOpenApp: ((AppInfo, Rect?) -> Unit)? = null,
+    onExpand: (() -> Unit)? = null,
+    appNews: (AppInfo) -> AppNotifications? = { null },
+    showNewsContent: Boolean = false,
 ) {
     when (tile.spec.content) {
         is TileContent.App -> tile.app?.let {
@@ -1628,6 +1685,12 @@ private fun TileBody(
             FeedTile(tile, tile.spec.content.urls, cell, flipped, unlocked)
         }
         is TileContent.LayoutSwitch -> LayoutSwitchTile(tile, cell)
+        is TileContent.UsedApps -> UsedAppsTile(
+            tile, cell, icons, monochromeIcons, onOpenApp.takeIf { !editing }, onExpand.takeIf { !editing },
+            notifications = appNews,
+            showContent = showNewsContent,
+            flipped = flipped,
+        )
         is TileContent.Tool -> ToolFace(tile, rememberTileMetrics(cell), icons, folderOpen, onNoteTick.takeIf { !editing })
     }
 }
@@ -1666,7 +1729,7 @@ private fun activateTile(
             tile.app != null -> launcher.launch(tile.app, bounds)
             else -> launcher.start(SettingsActivity.intent(context, SettingsPage.METRO_PLUS), bounds)
         }
-        is TileContent.Folder -> state.openFolderId = if (state.openFolderId == tile.spec.id) null else tile.spec.id
+        is TileContent.Folder -> state.toggleFolder(tile.spec.id)
         TileContent.Me -> MeTiles.activate(context, bounds, launcher)
         TileContent.Tracking -> if (quickUnlocked) {
             TrackingTiles.activate(context, bounds, launcher)
@@ -1679,8 +1742,10 @@ private fun activateTile(
         is TileContent.Notes -> if (content.style == io.github.danielphingston.metro.data.NoteStyle.INK && !quickUnlocked) {
             android.widget.Toast.makeText(context, "unlock to use", android.widget.Toast.LENGTH_SHORT).show()
         } else {
-            state.openFolderId = if (state.openFolderId == tile.spec.id) null else tile.spec.id
+            state.toggleFolder(tile.spec.id)
         }
+        // A small most used apps tile opens like a folder with all its apps; a larger one's apps take their own taps.
+        is TileContent.UsedApps -> if (opensWhole(tile) && usedAppsOverflow(tile).isNotEmpty()) state.toggleFolder(tile.spec.id)
         is TileContent.Tool -> Unit
         is TileContent.Feed -> if (quickUnlocked) {
             FeedTiles.open(context, tile.spec.id, content, lemmyApp) { intent -> launcher.start(intent, bounds) }

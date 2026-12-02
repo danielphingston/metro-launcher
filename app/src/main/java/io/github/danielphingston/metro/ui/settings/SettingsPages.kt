@@ -1,7 +1,6 @@
 package io.github.danielphingston.metro.ui.settings
 
 import android.Manifest
-import android.app.role.RoleManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -12,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -33,6 +33,8 @@ import io.github.danielphingston.metro.data.ScrubberHighlight
 import io.github.danielphingston.metro.data.ScrubberHighlightPosition
 import io.github.danielphingston.metro.data.SettingsRepository
 import io.github.danielphingston.metro.data.ThemeMode
+import io.github.danielphingston.metro.data.UsageAccess
+import io.github.danielphingston.metro.data.UsedAppsMode
 import io.github.danielphingston.metro.live.CalendarSource
 import io.github.danielphingston.metro.live.NotificationAccess
 import io.github.danielphingston.metro.ui.LARGE_SCREEN_DP
@@ -126,9 +128,35 @@ private fun PaddingSlider(side: String, value: Int, range: IntRange, onSave: sus
 }
 
 @Composable
-internal fun AppListPage(settings: LauncherSettings, repository: SettingsRepository) {
+internal fun AppListPage(settings: LauncherSettings, repository: SettingsRepository, usageAccess: Boolean? = null) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val usageGranted = usageAccess ?: rememberOnResume { UsageAccess.isGranted(context) }
     Spacer(Modifier.height(36.dp))
+    MetroToggle(
+        "Your apps on top",
+        settings.appListMostUsed,
+        { scope.launch { repository.setAppListMostUsed(it) } },
+        description = when {
+            !usageGranted -> "Five apps above the list. Without usage access only apps opened from Metro count"
+            settings.appListUsedMode == UsedAppsMode.RECENT -> "The five apps you opened last, above the list"
+            else -> "Your five most used apps of the last week, above the list"
+        },
+        modifier = Modifier.settingAnchor("app_list_most_used"),
+    )
+    if (settings.appListMostUsed) {
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            UsedAppsMode.entries.forEach { mode ->
+                MetroChoice(mode.label, settings.appListUsedMode == mode, { scope.launch { repository.setAppListUsedMode(mode) } }, Modifier.weight(1f))
+            }
+        }
+        if (!usageGranted) {
+            Spacer(Modifier.height(8.dp))
+            MetroButton("turn on usage access", onClick = { UsageAccess.open(context) })
+        }
+    }
+    Spacer(Modifier.height(10.dp))
     MetroToggle(
         "Plain icons in app list",
         settings.appListPlainIcons,
@@ -265,22 +293,7 @@ internal fun AboutPage() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = Metro.colors
-    val roleManager = remember { context.getSystemService(RoleManager::class.java) }
-    val isDefaultHome = rememberOnResume { roleManager.isRoleHeld(RoleManager.ROLE_HOME) }
-    val homeRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-
-    if (!isDefaultHome) {
-        Section("default home app", anchor = "default_home")
-        MetroText(
-            "Make Metro your home screen so the home button opens your start screen.",
-            MetroType.caption,
-            color = colors.subtle,
-        )
-        Spacer(Modifier.height(10.dp))
-        MetroButton("set as default", onClick = {
-            homeRequest.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
-        })
-    }
+    DefaultHomeSection("set as default", header = { Section("default home app", anchor = "default_home") })
 
     Section("battery", anchor = "battery")
     MetroText(
