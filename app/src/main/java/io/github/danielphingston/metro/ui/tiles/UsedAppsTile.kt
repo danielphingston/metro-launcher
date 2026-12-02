@@ -57,17 +57,16 @@ import io.github.danielphingston.metro.ui.ResolvedTile
 import io.github.danielphingston.metro.ui.components.FlatInMotion
 import io.github.danielphingston.metro.ui.components.LocalMotion
 import io.github.danielphingston.metro.ui.components.MetroText
+import io.github.danielphingston.metro.ui.components.Motion
 import io.github.danielphingston.metro.ui.components.flatWhileMoving
 import io.github.danielphingston.metro.ui.components.metroTilt
 import io.github.danielphingston.metro.ui.start.AppIcon
 import io.github.danielphingston.metro.ui.start.FlipCard
 import io.github.danielphingston.metro.ui.start.LocalTurnstile
-import io.github.danielphingston.metro.ui.start.TileLabel
 import io.github.danielphingston.metro.ui.start.turnstile
 import io.github.danielphingston.metro.ui.theme.Metro
 import io.github.danielphingston.metro.ui.theme.MetroType
 import io.github.danielphingston.metro.ui.theme.tileSurface
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -81,7 +80,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * ([opensWhole]; Start's tap on the tile does it, and tilts the tile as one). A hold still picks the tile up for edit mode and a drag still scrolls start. With
  * nothing ranked yet it says how it fills up.
  *
- * The tile's own surface and name swing as one element, so the caller must not swing the whole
+ * The tile's own surface swings as one element, so the caller must not swing the whole
  * tile as well, or the apps would turn twice.
  */
 @Composable
@@ -120,16 +119,12 @@ fun UsedAppsTile(
     var drawn by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { drawn = true }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().turnstile(turnstile, tile.spec.id to "face").tileSurface()) {
-            if (!small) TileLabel(tile.label, m, Modifier.align(Alignment.BottomStart))
-        }
+        // No name on the face: the apps are what the tile shows, centred with the same margin all
+        // round. Its name still reaches screen readers through Start's tile.
+        Box(Modifier.fillMaxSize().turnstile(turnstile, tile.spec.id to "face").tileSurface())
         BoxWithConstraints(
-            Modifier.fillMaxSize().padding(
-                start = m.dp(4f), end = m.dp(4f), top = m.dp(4f),
-                // Room for the name under the grid; a small tile has none.
-                bottom = if (small) m.dp(4f) else m.dp(24f),
-            ),
-            contentAlignment = Alignment.TopCenter,
+            Modifier.fillMaxSize().padding(m.dp(4f)),
+            contentAlignment = Alignment.Center,
         ) {
             val slot = min(maxWidth / columns, maxHeight / rows)
             if (apps.isEmpty()) {
@@ -213,10 +208,8 @@ fun UsedAppsPanel(
                 val open = { onOpen(app, bounds[0]?.takeIf { it.isAttached }?.boundsInRoot()) }
                 val row = i / columns
                 val appear = remember { Animatable(0f) }
-                LaunchedEffect(Unit) {
-                    delay(UsedAppsRules.appearDelayMs(i).toLong() * motion.duration(100) / 100)
-                    appear.animateTo(1f, tween(motion.duration(UsedAppsRules.APPEAR_MS), easing = FastOutSlowInEasing))
-                }
+                // All at once, in a folder's time (at the animation speed setting), like its tiles coming out.
+                LaunchedEffect(Unit) { appear.animateTo(1f, tween(motion.duration(Motion.TILE_MOVE_MS), easing = FastOutSlowInEasing)) }
                 val count = notifications(app)?.count ?: 0
                 Box(
                     Modifier
@@ -258,7 +251,7 @@ fun UsedAppsPanel(
 
 private val SlotColor = Color.White.copy(alpha = 0.12f)
 
-/** The plus in the last slot: how many more apps there are, opened like a folder. */
+/** The plus in the last slot, with how many apps it hides ("+5"), opened like a folder. */
 @Composable
 private fun MoreApps(tileId: Long, place: UsedSlot, slot: Dp, count: Int, onExpand: (() -> Unit)?) {
     val expand by rememberUpdatedState(onExpand)
@@ -280,7 +273,9 @@ private fun MoreApps(tileId: Long, place: UsedSlot, slot: Dp, count: Int, onExpa
             .then(if (onExpand == null) Modifier else Modifier.pointerInput(Unit) { detectQuickTap { expand?.invoke() } }),
         contentAlignment = Alignment.Center,
     ) {
-        MetroText("+", MetroType.style((slot.value * 0.5f).sp), color = Color.White, maxLines = 1)
+        val label = UsedAppsRules.moreLabel(count)
+        // Sized to the slot, not the font scale, like a tile's text; a longer count steps down to fit.
+        MetroText(label, MetroType.style((slot.value * if (label.length <= 2) 0.4f else 0.3f).sp), color = Color.White, maxLines = 1)
     }
 }
 
@@ -320,10 +315,10 @@ private fun UsedAppIcon(
     val target = with(density) { IntOffset((slot * place.x).roundToPx(), (slot * place.y).roundToPx()) }
     val position = remember { Animatable(target, IntOffset.VectorConverter) }
     LaunchedEffect(target) {
-        if (position.value != target) position.animateTo(target, tween(motion.duration(UsedAppsRules.APPEAR_MS), easing = FastOutSlowInEasing))
+        if (position.value != target) position.animateTo(target, tween(motion.duration(Motion.TILE_MOVE_MS), easing = FastOutSlowInEasing))
     }
     val grow = remember { Animatable(if (growIn) 0f else 1f) }
-    LaunchedEffect(Unit) { if (grow.value < 1f) grow.animateTo(1f, tween(motion.duration(UsedAppsRules.APPEAR_MS), easing = FastOutSlowInEasing)) }
+    LaunchedEffect(Unit) { if (grow.value < 1f) grow.animateTo(1f, tween(motion.duration(Motion.TILE_MOVE_MS), easing = FastOutSlowInEasing)) }
     Box(
         Modifier
             .offset { position.value }

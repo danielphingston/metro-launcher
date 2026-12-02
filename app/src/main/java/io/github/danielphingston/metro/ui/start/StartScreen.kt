@@ -1311,7 +1311,7 @@ internal fun TileHost(
                 position.snapTo(IntOffset(it.x.roundToInt(), it.y.roundToInt()))
             }
         } else {
-            position.animateTo(target, tween(220))
+            position.animateTo(target, tween(Motion.TILE_MOVE_MS))
         }
     }
     val selected = state.selectedId == id

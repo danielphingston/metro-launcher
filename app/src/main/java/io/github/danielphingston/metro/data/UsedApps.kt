@@ -94,15 +94,6 @@ object UsedAppsRules {
     const val NEAR_TOP = 0.5
     const val STILL_NEAR_TOP = 0.4
 
-    /** How long an app takes to glide to a new place, grow in, or drop out of the tile into its band. */
-    const val APPEAR_MS = 220
-
-    /** Between one app dropping into the band and the next, up to [APPEAR_LAST_MS] for the last. */
-    const val APPEAR_STEP_MS = 18
-    const val APPEAR_LAST_MS = 140
-
-    /** When the app at [index] in the band starts dropping in, at normal speed. */
-    fun appearDelayMs(index: Int): Int = (index * APPEAR_STEP_MS).coerceAtMost(APPEAR_LAST_MS)
 
     /**
      * The app to show its notifications on the next flip of the tile: the one after [last] among
@@ -269,6 +260,9 @@ object UsedAppsRules {
 
     /** How many apps setup offers to pin across the top of start. */
     const val SETUP_PINS = 6
+
+    /** What the plus says: how many apps it hides ("+5"), or a bare plus when it hides none. */
+    fun moreLabel(hidden: Int): String = if (hidden > 0) "+$hidden" else "+"
 
     /**
      * The apps setup pins, with their sizes: the [SETUP_PINS] most used apps that have any use,

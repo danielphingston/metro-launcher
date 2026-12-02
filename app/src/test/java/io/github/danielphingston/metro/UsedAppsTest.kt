@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Process
 import android.provider.Settings
+import io.github.danielphingston.metro.ui.components.Motion
 import io.github.danielphingston.metro.data.AppInfo
 import io.github.danielphingston.metro.data.AppKey
 import io.github.danielphingston.metro.data.AppUsage
@@ -245,10 +246,11 @@ class UsedAppsTest {
     }
 
     @Test
-    fun theOverflowBandDropsInQuicklyHoweverLong() {
-        assertEquals(0, UsedAppsRules.appearDelayMs(0))
-        assertEquals(UsedAppsRules.APPEAR_STEP_MS, UsedAppsRules.appearDelayMs(1))
-        assertEquals(UsedAppsRules.APPEAR_LAST_MS, UsedAppsRules.appearDelayMs(40))
+    fun theOverflowBandOpensInAFoldersTimeAtTheAnimationSpeed() {
+        // One time for every app in the band, a folder's, with no wait between apps.
+        assertEquals(220, Motion().duration(Motion.TILE_MOVE_MS))
+        assertEquals(110, Motion(speed = 2f).duration(Motion.TILE_MOVE_MS))
+        assertEquals(440, Motion(speed = 0.5f).duration(Motion.TILE_MOVE_MS))
     }
 
     // ---- Setup's pins ----
@@ -479,6 +481,13 @@ class UsedAppsTest {
         assertEquals(UsageSnapshot(), AppUsage(FakeSource(), store).snapshot.value)
         val s = UsageSnapshot(true, mapOf("a.b" to UsageEntry(3, 4)), 5, 6)
         assertEquals(s, io.github.danielphingston.metro.data.UsageJson.decode(io.github.danielphingston.metro.data.UsageJson.encode(s)))
+    }
+
+    @Test
+    fun thePlusSaysHowManyAppsItHides() {
+        assertEquals("+5", UsedAppsRules.moreLabel(5))
+        assertEquals("+21", UsedAppsRules.moreLabel(UsedAppsRules.MAX_APPS - 3))
+        assertEquals("+", UsedAppsRules.moreLabel(0))
     }
 
     // ---- What an open tile shows ----
