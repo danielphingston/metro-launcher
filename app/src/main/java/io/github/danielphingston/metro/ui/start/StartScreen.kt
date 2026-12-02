@@ -158,6 +158,7 @@ import io.github.danielphingston.metro.ui.tiles.ToolFace
 import io.github.danielphingston.metro.live.AppNotifications
 import io.github.danielphingston.metro.ui.tiles.UsedAppsPanel
 import io.github.danielphingston.metro.ui.tiles.UsedAppsTile
+import io.github.danielphingston.metro.ui.tiles.opensWhole
 import io.github.danielphingston.metro.ui.tiles.usedAppsOverflow
 import io.github.danielphingston.metro.ui.tiles.ToolTaps
 import io.github.danielphingston.metro.ui.tiles.canWriteOnTile
@@ -1294,6 +1295,8 @@ internal fun TileHost(
     val isWidget = tile.spec.content is TileContent.Widget
     // The apps in a most used apps tile tilt and swing on their own; the tile as a whole doesn't.
     val ownMotion = tile.spec.content is TileContent.UsedApps
+    // A small one is tapped as a whole, so it tilts as a whole too; a larger one's apps tilt on their own.
+    val ownTilt = ownMotion && !opensWhole(tile)
     val widgetActions = widgetCustomActions(tile, placement, columns, cell.value, onSetSpan)
     val target = IntOffset((placement.x * cellPx).roundToInt(), (placement.y * cellPx).roundToInt())
     val position = remember { Animatable(appearFrom ?: target, IntOffset.VectorConverter) }
@@ -1500,7 +1503,7 @@ internal fun TileHost(
                 )
             }
             // Constant for a tile, so edit mode (which turns the tilt off) never reshapes the modifier chain mid-gesture.
-            .then(if (isWidget || ownMotion) Modifier else Modifier.metroTilt(enabled = !state.editing && !penWritable)),
+            .then(if (isWidget || ownTilt) Modifier else Modifier.metroTilt(enabled = !state.editing && !penWritable)),
     ) {
         TileColourScope(tile, icons) {
             TileBody(
@@ -1739,6 +1742,8 @@ private fun activateTile(
         } else {
             state.toggleFolder(tile.spec.id)
         }
+        // A small most used apps tile opens like a folder with all its apps; a larger one's apps take their own taps.
+        is TileContent.UsedApps -> if (opensWhole(tile) && usedAppsOverflow(tile).isNotEmpty()) state.toggleFolder(tile.spec.id)
         is TileContent.Tool -> Unit
         is TileContent.Feed -> if (quickUnlocked) {
             FeedTiles.open(context, tile.spec.id, content, lemmyApp) { intent -> launcher.start(intent, bounds) }

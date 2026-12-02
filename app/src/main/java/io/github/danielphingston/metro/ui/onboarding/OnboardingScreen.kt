@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import io.github.danielphingston.metro.data.UsageAccess
 import io.github.danielphingston.metro.data.UsedAppsRules
 import io.github.danielphingston.metro.live.UserSerials
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
@@ -81,8 +82,6 @@ internal fun OnboardingScreen(
     // The user's own tiles, for the grid step's preview.
     val tiles by (app?.tiles?.tiles ?: remember { MutableStateFlow(null) }).collectAsState()
     var stepIndex by rememberSaveable { mutableIntStateOf(initialStep.ordinal) }
-    // The home request goes up by itself once per setup run, however often page one shows.
-    var homeAsked by rememberSaveable { mutableStateOf(false) }
     val step = OnboardingStep.entries[stepIndex.coerceIn(0, OnboardingStep.entries.lastIndex)]
     val scroll = rememberScrollState()
 
@@ -113,7 +112,7 @@ internal fun OnboardingScreen(
             )
             Spacer(Modifier.height(20.dp))
             when (step) {
-                OnboardingStep.WELCOME -> WelcomeStep(askHome = !homeAsked, onHomeAsked = { homeAsked = true }, onRestored = { onFinish(false) })
+                OnboardingStep.WELCOME -> WelcomeStep(onRestored = { onFinish(false) })
                 OnboardingStep.YOUR_APPS -> YourAppsStep()
                 OnboardingStep.LIVE_TILES -> LiveTilesStep()
                 OnboardingStep.LOOK -> LookStep(settings, repository)
@@ -145,7 +144,7 @@ private fun titleOf(step: OnboardingStep) = when (step) {
 }
 
 @Composable
-private fun WelcomeStep(askHome: Boolean, onHomeAsked: () -> Unit, onRestored: () -> Unit) {
+private fun WelcomeStep(onRestored: () -> Unit) {
     val colors = Metro.colors
 
     MetroText(
@@ -155,7 +154,6 @@ private fun WelcomeStep(askHome: Boolean, onHomeAsked: () -> Unit, onRestored: (
     )
     Spacer(Modifier.height(12.dp))
     MetroText("A few quick choices and you are ready. You can change all of them later in settings.", MetroType.caption, color = colors.subtle)
-    DefaultHomeSection("set as default home app", header = { Spacer(Modifier.height(24.dp)) }, askNow = askHome, onAsked = onHomeAsked)
     Spacer(Modifier.height(24.dp))
     MetroText("Moving from another phone? Bring your tiles and settings back from a backup.", MetroType.caption, color = colors.subtle)
     Spacer(Modifier.height(10.dp))
@@ -183,15 +181,22 @@ private fun YourAppsStep() {
         if (app == null || pinning) return
         pinning = true
         scope.launch {
-            val pins = withContext(Dispatchers.IO) {
-                app.appUsage.refresh(week = true, today = false)
-                UsedAppsRules.setupPins(
-                    app.apps.apps.value.orEmpty(),
-                    app.appUsage.snapshot.value,
-                    app.searchHistory.data.value,
-                    UserSerials.of(context, Process.myUserHandle()),
-                    context.packageName,
-                )
+            // A read the system refuses pins nothing rather than ending setup.
+            val pins = try {
+                withContext(Dispatchers.IO) {
+                    app.appUsage.refresh(week = true, today = false)
+                    UsedAppsRules.setupPins(
+                        app.apps.apps.value.orEmpty(),
+                        app.appUsage.snapshot.value,
+                        app.searchHistory.data.value,
+                        UserSerials.of(context, Process.myUserHandle()),
+                        context.packageName,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
             }
             app.tiles.pinOnTop(pins)
             pinned = pins.size
@@ -219,7 +224,7 @@ private fun YourAppsStep() {
     when (val count = pinned) {
         null -> MetroButton(
             "pin my most used apps",
-            onClick = { if (access) pin() else { waitingForAccess = true; UsageAccess.open(context) } },
+            onClick = { if (access) pin() else waitingForAccess = UsageAccess.open(context) },
         )
         0 -> MetroText("No app use to go by yet, so your start keeps its tiles.", MetroType.body, color = colors.accent)
         else -> MetroText("✓ Pinned $count apps to the top of start", MetroType.body, color = colors.accent)
@@ -285,4 +290,6 @@ private fun DoneStep() {
     MetroText("Your start screen is ready. Short tips will show on it as you go.", MetroType.body, color = colors.foreground)
     Spacer(Modifier.height(12.dp))
     MetroText("You can run this setup again from settings, about.", MetroType.caption, color = colors.subtle)
+    // Last, and only on a tap: the system's request never goes up by itself.
+    DefaultHomeSection("set as default home app", header = { Spacer(Modifier.height(24.dp)) })
 }

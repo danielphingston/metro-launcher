@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Process
 import android.provider.Settings
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -390,7 +391,7 @@ class PrefsUsageStore(context: Context) : UsageStore {
     override fun load(): UsageSnapshot = UsageJson.decode(prefs.getString(KEY, null))
 
     override fun save(snapshot: UsageSnapshot) {
-        prefs.edit().putString(KEY, UsageJson.encode(snapshot)).apply()
+        prefs.edit { putString(KEY, UsageJson.encode(snapshot)) }
     }
 
     private companion object {

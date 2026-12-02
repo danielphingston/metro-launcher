@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.provider.Telephony
+import androidx.core.net.toUri
 
 /**
  * Packages of the user's default apps for common roles. Used to build the first-run start
@@ -48,7 +49,7 @@ data class DefaultApps(
          * Called once, on the first run only; null when no app opens web pages.
          */
         fun anyBrowser(context: Context): String? = try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
+            val intent = Intent(Intent.ACTION_VIEW, "https://example.com".toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
             val found = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
             pickBrowser(found.mapNotNull { it.activityInfo?.packageName }, context.packageName)
         } catch (_: RuntimeException) {
@@ -70,7 +71,7 @@ data class DefaultApps(
                 dialer = resolve(Intent(Intent.ACTION_DIAL)),
                 messaging = Telephony.Sms.getDefaultSmsPackage(context)
                     ?: resolve(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))),
-                browser = resolve(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))),
+                browser = resolve(Intent(Intent.ACTION_VIEW, "https://example.com".toUri())),
                 email = resolve(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))),
                 camera = resolve(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)),
                 calendar = category(Intent.CATEGORY_APP_CALENDAR),

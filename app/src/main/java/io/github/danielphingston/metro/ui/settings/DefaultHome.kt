@@ -12,23 +12,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.danielphingston.metro.data.SafeStart
 import io.github.danielphingston.metro.ui.components.MetroButton
 import io.github.danielphingston.metro.ui.components.MetroText
 import io.github.danielphingston.metro.ui.theme.Metro
 import io.github.danielphingston.metro.ui.theme.MetroType
-import kotlinx.coroutines.flow.first
 
 /** Where making Metro the default home app stands. */
 internal enum class HomeStep {
@@ -101,9 +96,8 @@ internal object DefaultHome {
 /**
  * The "set as default home app" ask, for the settings menu, setup and Settings > About: the
  * system's request first, then the home app setting when that request didn't make Metro the home
- * app. Shows nothing once Metro is home. [askLabel] is the first button's words. With [askNow] the
- * request goes up by itself once this screen is in front (setup's first page); [onAsked] is told
- * when it went up, so the caller can keep it from going up again.
+ * app. Shows nothing once Metro is home. [askLabel] is the first button's words. The request goes
+ * up only when the button is tapped, never by itself.
  *
  * The request is started for a result from this screen's activity: the system needs the calling
  * app, which only a for-result start gives it.
@@ -113,8 +107,6 @@ internal fun DefaultHomeSection(
     askLabel: String,
     header: @Composable () -> Unit = {},
     footer: @Composable () -> Unit = {},
-    askNow: Boolean = false,
-    onAsked: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val isHome = rememberOnResume { DefaultHome.isHome(context) }
@@ -137,15 +129,6 @@ internal fun DefaultHomeSection(
             askedWithoutEffect = true
             DefaultHome.openSettings(context)
         }
-    }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val currentOnAsked by rememberUpdatedState(onAsked)
-    LaunchedEffect(askNow, step) {
-        if (!askNow || step != HomeStep.ASK) return@LaunchedEffect
-        // A request started before the screen is in front can be dropped by the system.
-        lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-        currentOnAsked()
-        ask()
     }
     if (step == HomeStep.DONE) return
     header()

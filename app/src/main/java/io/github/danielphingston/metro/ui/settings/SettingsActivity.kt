@@ -3,10 +3,6 @@ package io.github.danielphingston.metro.ui.settings
 import android.Manifest
 import android.app.role.RoleManager
 import android.content.Intent
-import androidx.lifecycle.lifecycleScope
-import io.github.danielphingston.metro.ui.MainActivity
-import io.github.danielphingston.metro.ui.onboarding.Onboarding
-import kotlinx.coroutines.launch
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.widget.Toast
@@ -63,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.danielphingston.metro.BuildConfig
 import io.github.danielphingston.metro.MetroApplication
@@ -74,12 +71,14 @@ import io.github.danielphingston.metro.data.ThemeMode
 import io.github.danielphingston.metro.live.CalendarSource
 import io.github.danielphingston.metro.live.NotificationAccess
 import io.github.danielphingston.metro.ui.LARGE_SCREEN_DP
+import io.github.danielphingston.metro.ui.MainActivity
 import io.github.danielphingston.metro.ui.components.MetroButton
 import io.github.danielphingston.metro.ui.components.MetroChoice
 import io.github.danielphingston.metro.ui.components.MetroText
 import io.github.danielphingston.metro.ui.components.MetroToggle
 import io.github.danielphingston.metro.ui.components.applySystemBars
 import io.github.danielphingston.metro.ui.components.metroTilt
+import io.github.danielphingston.metro.ui.onboarding.Onboarding
 import io.github.danielphingston.metro.ui.theme.Metro
 import io.github.danielphingston.metro.ui.theme.MetroAccents
 import io.github.danielphingston.metro.ui.theme.MetroTheme
@@ -87,6 +86,7 @@ import io.github.danielphingston.metro.ui.theme.MetroType
 import io.github.danielphingston.metro.ui.tiles.PeopleSettingsSection
 import io.github.danielphingston.metro.ui.tiles.PhotosSettingsSection
 import io.github.danielphingston.metro.ui.tiles.WeatherSettingsSection
+import kotlinx.coroutines.launch
 
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,7 +100,13 @@ class SettingsActivity : ComponentActivity() {
         var checked by mutableStateOf(!fromDrawer)
         if (fromDrawer) {
             lifecycleScope.launch {
-                if (Onboarding.pending(this@SettingsActivity, repository)) {
+                // A store that can't be read leaves settings as they open, never a crash.
+                val pending = try {
+                    Onboarding.pending(this@SettingsActivity, repository)
+                } catch (_: Exception) {
+                    false
+                }
+                if (pending) {
                     startActivity(Intent(this@SettingsActivity, MainActivity::class.java))
                     finish()
                 } else {
@@ -281,8 +287,7 @@ private fun SettingsMenu(
             Spacer(Modifier.height(24.dp))
             return@Column
         }
-        // While Metro isn't the home app the ask comes first; setup puts the system request up
-        // itself, so here it waits for a tap.
+        // While Metro isn't the home app the ask comes first; the system request goes up only on a tap.
         DefaultHomeSection(
             "set as default home app",
             header = { MetroText("default home app", MetroType.sectionTitle.copy(fontSize = 30.sp), maxLines = 1) },

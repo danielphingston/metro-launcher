@@ -155,9 +155,9 @@ internal sealed interface AppListRow {
 }
 
 /**
- * The rows for [apps] (sorted by label): search results while [query] is set, otherwise the used
- * apps group ([used], already ranked; no apps when it is off), "recently added", then the
- * alphabetical groups. A ranked app no longer in [apps] (uninstalled since) is left out.
+ * The rows for [apps] (sorted by label): search results while [query] is set, otherwise
+ * "recently added" at the very top, the used apps group ([used], already ranked; no apps when it
+ * is off), then the alphabetical groups. A ranked app no longer in [apps] (uninstalled since) is left out.
  */
 internal fun appListRows(apps: List<AppInfo>, query: String, now: Long, used: UsedAppsGroup = UsedAppsGroup.NONE): List<AppListRow> {
     if (query.isNotBlank()) return apps.filter { AppGroups.matches(it.label, query) }.map { AppListRow.App(it) }
@@ -166,13 +166,13 @@ internal fun appListRows(apps: List<AppInfo>, query: String, now: Long, used: Us
     val installed = apps.mapTo(HashSet()) { it.key }
     val most = used.apps.filter { it.key in installed }.distinctBy { it.key }
     return buildList {
-        if (most.isNotEmpty()) {
-            add(AppListRow.UsedHeader(used.mode))
-            most.forEach { add(AppListRow.App(it, mostUsed = true)) }
-        }
         if (recent.isNotEmpty()) {
             add(AppListRow.RecentHeader)
             recent.forEach { add(AppListRow.App(it, recent = true)) }
+        }
+        if (most.isNotEmpty()) {
+            add(AppListRow.UsedHeader(used.mode))
+            most.forEach { add(AppListRow.App(it, mostUsed = true)) }
         }
         grouped.forEach { (group, members) ->
             add(AppListRow.Header(group))

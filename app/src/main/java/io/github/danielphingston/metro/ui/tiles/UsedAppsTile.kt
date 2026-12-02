@@ -76,8 +76,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * a small tile of its own: it tilts under the finger, swings on its own in a launch, glides to a
  * new place when the order changes, and flips to its notifications when [flipped] turns on (one app
  * at a time, taking turns). A quick tap on an app opens it ([onOpen]); the plus, when not
- * everything fits, shows the rest ([onExpand]) the way a folder opens. A hold still picks the tile
- * up for edit mode and a drag still scrolls start. With nothing ranked yet it says how it fills up.
+ * everything fits, shows the rest ([onExpand]) the way a folder opens. A small tile is too small
+ * to aim at one app: it looks the same, but a tap anywhere opens it like a folder with all its apps
+ * ([opensWhole]; Start's tap on the tile does it, and tilts the tile as one). A hold still picks the tile up for edit mode and a drag still scrolls start. With
+ * nothing ranked yet it says how it fills up.
  *
  * The tile's own surface and name swing as one element, so the caller must not swing the whole
  * tile as well, or the apps would turn twice.
@@ -101,8 +103,10 @@ fun UsedAppsTile(
 ) {
     val m = rememberTileMetrics(cellSize)
     val (columns, rows) = UsedAppsRules.grid(tile.spec.width, tile.spec.height)
-    val small = tile.spec.size == TileSize.SMALL && tile.spec.span == null
+    val small = opensWhole(tile)
     val apps = tile.children.mapNotNull { child -> child.app?.let { it to child.spec.size } }
+    // A small tile opens as a whole (a tap on the tile itself); its apps and plus take no taps.
+    val openApp = onOpen.takeIf { !small }
     val layout = remember(apps.map { it.second }, columns, rows) { UsedAppsRules.pack(columns, rows, apps.map { it.second }) }
     val turnstile = LocalTurnstile.current
     // Which app shows its back: taking turns among the apps with news, one per flip of the tile.
@@ -154,7 +158,7 @@ fun UsedAppsTile(
                     key(app.key) {
                         val news = notifications(app)?.takeIf { it.count > 0 }
                         UsedAppIcon(
-                            app, place, slot, icons, monochrome, onOpen,
+                            app, place, slot, icons, monochrome, openApp,
                             news = news,
                             showContent = showContent,
                             showBack = flipped && news != null && showing == app.key,
@@ -162,15 +166,22 @@ fun UsedAppsTile(
                         )
                     }
                 }
-                layout.plus?.let { MoreApps(tile.spec.id, it, slot, layout.overflow.size, onExpand) }
+                layout.plus?.let { MoreApps(tile.spec.id, it, slot, layout.overflow.size, onExpand.takeIf { !small }) }
             }
         }
     }
 }
 
-/** The apps a most used apps tile had no room for, in rank order: what its plus opens. */
+/** Whether a most used apps tile opens as a whole on a tap: a small one, too small to aim at an app. */
+fun opensWhole(tile: ResolvedTile): Boolean = tile.spec.size == TileSize.SMALL && tile.spec.span == null
+
+/**
+ * What an open most used apps tile shows below itself, in rank order: the apps it had no room
+ * for, or every app for a small tile, whose own apps take no taps ([opensWhole]).
+ */
 fun usedAppsOverflow(tile: ResolvedTile): List<AppInfo> {
     val apps = tile.children.mapNotNull { child -> child.app?.let { it to child.spec.size } }
+    if (opensWhole(tile)) return apps.map { it.first }
     val (columns, rows) = UsedAppsRules.grid(tile.spec.width, tile.spec.height)
     return UsedAppsRules.pack(columns, rows, apps.map { it.second }).overflow.map { apps[it].first }
 }

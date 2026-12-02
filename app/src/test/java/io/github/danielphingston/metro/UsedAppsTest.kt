@@ -62,8 +62,9 @@ class UsedAppsTest {
     private val work = 10L
     private val me = "io.github.danielphingston.metro"
 
-    private fun app(name: String, serial: Long = own) = AppInfo(
+    private fun app(name: String, serial: Long = own, installTime: Long = 0L) = AppInfo(
         key = AppKey("com.example.$name", "Main", serial),
+        installTime = installTime,
         label = name,
         user = Process.myUserHandle(),
         component = ComponentName("com.example.$name", "Main"),
@@ -480,16 +481,42 @@ class UsedAppsTest {
         assertEquals(s, io.github.danielphingston.metro.data.UsageJson.decode(io.github.danielphingston.metro.data.UsageJson.encode(s)))
     }
 
+    // ---- What an open tile shows ----
+
+    @Test
+    fun aSmallTileOpensWithAllItsAppsAndALargerOneWithWhatDidntFit() {
+        val apps = (1..7).map { app("a$it") }
+        fun tile(size: TileSize) = io.github.danielphingston.metro.ui.ResolvedTile(
+            TileSpec(1, size, TileContent.UsedApps()), null, "most used", apps.mapIndexed { i, a -> usedAppChild(i, a) },
+        )
+        val small = tile(TileSize.SMALL)
+        assertTrue(io.github.danielphingston.metro.ui.tiles.opensWhole(small))
+        // Its own apps take no taps, so the open tile lists every app, in rank order.
+        assertEquals(apps, io.github.danielphingston.metro.ui.tiles.usedAppsOverflow(small))
+        val medium = tile(TileSize.MEDIUM)
+        assertFalse(io.github.danielphingston.metro.ui.tiles.opensWhole(medium))
+        // A medium tile has the same 2x2 grid, but its three apps take their own taps: the plus opens the other four.
+        assertEquals(apps.drop(3), io.github.danielphingston.metro.ui.tiles.usedAppsOverflow(medium))
+        // An empty small tile opens to nothing (Start then leaves it shut).
+        assertEquals(emptyList<AppInfo>(), io.github.danielphingston.metro.ui.tiles.usedAppsOverflow(tile(TileSize.SMALL).copy(children = emptyList())))
+    }
+
     // ---- The app list group ----
 
     @Test
-    fun theGroupSitsAboveRecentlyAddedAndSkipsAppsGoneSinceTheRead() {
+    fun theGroupSitsBelowRecentlyAddedAndSkipsAppsGoneSinceTheRead() {
         val apps = listOf(app("alpha"), app("beta"))
         fun group(vararg used: AppInfo, mode: UsedAppsMode = UsedAppsMode.MOST_USED) = UsedAppsGroup(mode, used.toList())
         val rows = appListRows(apps, "", later, group(app("beta"), app("gone"), app("alpha")))
         assertEquals(
             listOf(AppListRow.UsedHeader(UsedAppsMode.MOST_USED).key, "m:${key("beta")}", "m:${key("alpha")}", "h:a", "a:${key("alpha")}", "h:b", "a:${key("beta")}"),
             rows.map { it.key },
+        )
+        // A newly installed app keeps "recently added" at the very top, above the group.
+        val fresh = app("beta", installTime = later - minute)
+        assertEquals(
+            listOf(AppListRow.RecentHeader.key, "r:${key("beta")}", AppListRow.UsedHeader(UsedAppsMode.MOST_USED).key, "m:${key("beta")}"),
+            appListRows(listOf(app("alpha"), fresh), "", later, group(fresh)).map { it.key }.take(4),
         )
         // The header says which order the group is in.
         assertEquals(AppListRow.UsedHeader(UsedAppsMode.RECENT), appListRows(apps, "", later, group(app("beta"), mode = UsedAppsMode.RECENT)).first())
