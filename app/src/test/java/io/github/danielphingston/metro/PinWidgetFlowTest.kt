@@ -50,6 +50,20 @@ class PinWidgetFlowTest {
     }
 
     @Test
+    fun theAppGetsTheTilesOwnBoundIdSoItCanSetItUpAfterAdd() {
+        // The order on Daniel's phone: the app pins first and opens its own chooser after add, for
+        // the id it was handed. That id must be the tile's, and already bound when the app gets it.
+        val system = FakeSystem(allowed = true)
+        PinWidgetFlow(system).add()
+        val accepted = system.log.single { it.startsWith("accept") }
+        val tile = system.log.single { it.startsWith("tile") }
+        assertEquals("accept 7 true", accepted)
+        assertEquals("tile 7", tile)
+        assertEquals(true, system.log.indexOf(accepted) < system.log.indexOf(tile))
+        assertEquals(setOf(7), system.bound)
+    }
+
+    @Test
     fun whenMetroMayNotBindYetTheSystemAsksAndTheSameIdIsUsed() {
         // A phone where Metro never created this app's widget before: the case on the friend's phone.
         val system = FakeSystem(allowed = false)
