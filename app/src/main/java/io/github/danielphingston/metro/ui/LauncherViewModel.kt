@@ -221,6 +221,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+    /**
+     * Each growing tile's icon sizes at the last ranking, by app, so an app on the edge of a size
+     * keeps it (see [UsedAppsRules.grownSizes]). Only touched from the tiles flow, one ranking at a time.
+     * Declared before [tiles]: that flow starts eagerly and can run its first ranking inside this
+     * constructor when every source already has a value, as on a warm start.
+     */
+    private val grownBefore = HashMap<Long, Map<AppKey, TileSize>>()
+
     /** Null while loading, so the start screen can tell "empty" from "not ready yet". */
     val tiles: StateFlow<List<ResolvedTile>?> = combine(metro.tiles.tiles, metro.apps.apps, assistantStored, metro.layouts.layouts, usedAppsRanked) { specs, apps, assistantSetting, layouts, used ->
         if (specs == null || apps == null) return@combine null
@@ -274,12 +282,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         grownBefore.keys.retainAll(specs.mapTo(HashSet()) { it.id })
         specs.mapNotNull(::resolve)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    /**
-     * Each growing tile's icon sizes at the last ranking, by app, so an app on the edge of a size
-     * keeps it (see [UsedAppsRules.grownSizes]). Only touched from the tiles flow, one ranking at a time.
-     */
-    private val grownBefore = HashMap<Long, Map<AppKey, TileSize>>()
 
     private fun grownSizes(spec: TileSpec, ranked: List<AppInfo>, usage: UsageSnapshot, history: HistoryData): List<TileSize> {
         val (columns, rows) = UsedAppsRules.grid(spec.width, spec.height)
