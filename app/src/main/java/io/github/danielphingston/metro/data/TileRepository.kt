@@ -43,6 +43,7 @@ enum class TileSize(val width: Int, val height: Int) {
 }
 
 /** What a tile shows and does. */
+@androidx.compose.runtime.Immutable
 sealed interface TileContent {
     /** An app's main activity; may carry live content (notifications, clock, calendar, media). */
     data class App(val app: AppKey) : TileContent
@@ -223,6 +224,7 @@ enum class TileStyle(val id: String, val label: String, val needsImage: Boolean 
     }
 }
 
+@androidx.compose.runtime.Immutable
 data class TileSpec(
     val id: Long,
     val size: TileSize,

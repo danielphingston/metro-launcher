@@ -337,7 +337,7 @@ class SettingsRepository(private val context: Context) {
         val tileIconVividness = intPreferencesKey("tile_icon_colour_vividness")
     }
 
-    val settings: Flow<LauncherSettings> = context.metroDataStore.data.map { it.toSettings() }
+    val settings: Flow<LauncherSettings> = context.metroDataStore.data.map { it.toSettings() }.distinctUntilChanged()
 
     /** The first-run setup's flag: null while unset; see [io.github.danielphingston.metro.ui.onboarding.Onboarding]. */
     val onboardingDone: Flow<Boolean?> = context.metroDataStore.data.map { it[Keys.onboardingDone] }

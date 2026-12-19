@@ -80,6 +80,7 @@ import java.io.FileNotFoundException
  * A tile ready to draw. [app] is the app the tile belongs to (for app, shortcut and widget
  * tiles); built-in tiles such as weather have none. [children] is filled for folders.
  */
+@androidx.compose.runtime.Immutable
 data class ResolvedTile(
     val spec: TileSpec,
     val app: AppInfo?,
@@ -104,6 +105,7 @@ data class UsedAppsGroup(val mode: UsedAppsMode, val apps: List<AppInfo>) {
     }
 }
 
+@androidx.compose.runtime.Stable
 @OptIn(ExperimentalCoroutinesApi::class)
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
     private val metro = application as MetroApplication
@@ -127,8 +129,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun buyQuickTiles(activity: Activity) = metro.purchases.buyQuickTiles(activity)
 
-    val settings: StateFlow<LauncherSettings> =
-        metro.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, LauncherSettings())
+    val settings: StateFlow<LauncherSettings> = metro.settingsState
 
     /**
      * The photo behind the start screen: the only bitmap held for it. Null while loading and
@@ -190,7 +191,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val lastAsked: StateFlow<LastAsked?> = metro.lastAsked.asked
 
     /** The saved assistant choice (null: never chose); a change re-resolves the assistant tile. */
-    private val assistantStored: Flow<String?> = metro.settings.settings.map { it.assistant }.distinctUntilChanged()
+    private val assistantStored: Flow<String?> = settings.map { it.assistant }.distinctUntilChanged()
 
     /** This profile's serial; it never changes while the process lives. */
     private val ownSerial: Long by lazy { UserSerials.of(getApplication(), android.os.Process.myUserHandle()) }

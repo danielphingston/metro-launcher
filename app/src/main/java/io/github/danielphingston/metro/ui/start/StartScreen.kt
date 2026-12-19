@@ -469,6 +469,8 @@ fun StartScreen(
     // The live states (clock, events, media, notifications) are only read when this runs, which
     // the tiles do from their own composition: a notification or a clock tick recomposes the
     // tiles it concerns, not the whole screen.
+    val appsByNotifKey = remember { derivedStateOf { meApps.value.associateBy { it.key.notificationKey } } }
+    val packageLabels = remember { mutableStateMapOf<String, String>() }
     val appNews: (AppInfo) -> AppNotifications? = { app -> notifications[app.key.notificationKey] }
     val liveFor: (ResolvedTile) -> LiveContent? = { tile ->
         val key = tile.spec.appKey
@@ -493,21 +495,23 @@ fun StartScreen(
             val snapshot = trackingFeed.value
             LiveContent.Tracking(
                 TrackingModel.of(snapshot.items, parcels.value, listenerConnected, settings.showNotificationContent, maxOf(trackingNow, System.currentTimeMillis())),
-                meApps.value.associateBy { it.key.notificationKey },
+                appsByNotifKey.value,
                 snapshot.images,
             )
         } else if (tile.spec.content == TileContent.Me) {
+            val byKey = appsByNotifKey.value
             LiveContent.Me(
                 MeModel.of(
                     meFeed.value, listenerConnected, settings.showNotificationContent, tile.spec.size,
                 ) { app ->
-                    val label = meApps.value.firstOrNull { it.key.notificationKey == app.appKey }?.label
+                    val label = byKey[app.appKey]?.label
+                        ?: packageLabels[app.packageName]
                         ?: runCatching {
-                            context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(app.packageName, 0))
-                        }.getOrNull()
+                            context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(app.packageName, 0)).toString()
+                        }.getOrNull()?.also { packageLabels[app.packageName] = it }
                     MeModel.humanLabel(label, app.packageName)
                 },
-                meApps.value.associateBy { it.key.notificationKey },
+                byKey,
             )
         } else if (key == null) {
             null
@@ -527,6 +531,37 @@ fun StartScreen(
                 }
                 else -> notifications[key.notificationKey]?.let {
                     LiveContent.Notifications(it, settings.showNotificationContent)
+                }
+            }
+        }
+    }
+    // Allocation-free flip eligibility check used while scrolling Start; avoids rebuilding Me/Tracking
+    // models or querying DateFormat.is24HourFormat on every scroll step.
+    val hasLiveBack: (ResolvedTile) -> Boolean = { tile ->
+        val size = tile.spec.size
+        if (size == TileSize.SMALL) {
+            false
+        } else {
+            when (tile.spec.content) {
+                TileContent.Weather, TileContent.Photos, TileContent.People, is TileContent.Feed -> true
+                TileContent.Tracking -> false
+                TileContent.Me -> listenerConnected && meFeed.value.total > 0 &&
+                    (if (settings.showNotificationContent) meFeed.value.recent.isNotEmpty() else meFeed.value.apps.isNotEmpty())
+                TileContent.Assistant -> quickUnlocked && liveFor(tile)?.hasBack(size) == true
+                is TileContent.UsedApps -> tile.children.any { child -> (child.app?.let(appNews)?.count ?: 0) > 0 }
+                else -> {
+                    val key = tile.spec.appKey
+                    if (key == null) {
+                        false
+                    } else if (nowPlaying[key.notificationKey] != null) {
+                        true
+                    } else if (key.packageName == defaults.clock) {
+                        clock?.nextAlarm != null
+                    } else if (key.packageName == defaults.calendar) {
+                        events.isNotEmpty()
+                    } else {
+                        settings.showNotificationContent && notifications[key.notificationKey]?.previews?.isNotEmpty() == true
+                    }
                 }
             }
         }
@@ -703,18 +738,12 @@ fun StartScreen(
         // Which live tiles are on screen: only those may flip. Computed inside the derived state
         // so the live sources are read there, not by this composition.
         val liveTiles by rememberUpdatedState(tiles.zip(placements) + openChildren.zip(layout.children))
-        val currentLiveFor by rememberUpdatedState(liveFor)
-        val currentAppNews by rememberUpdatedState(appNews)
+        val currentHasLiveBack by rememberUpdatedState(hasLiveBack)
         val visibleLiveIds by remember {
             derivedStateOf {
                 val top = state.scroll.value - topInsetPx
                 liveTiles.filter { (tile, p) ->
-                    p.y * cellPx < top + viewportPx && (p.y + p.height) * cellPx > top && when (tile.spec.content) {
-                        TileContent.Weather, TileContent.Photos, TileContent.People, is TileContent.Feed -> tile.spec.size != TileSize.SMALL
-                        // Flips one app inside at a time, to its notifications.
-                        is TileContent.UsedApps -> tile.children.any { child -> (child.app?.let(currentAppNews)?.count ?: 0) > 0 }
-                        else -> currentLiveFor(tile)?.hasBack(tile.spec.size) == true
-                    }
+                    p.y * cellPx < top + viewportPx && (p.y + p.height) * cellPx > top && currentHasLiveBack(tile)
                 }.map { it.first.spec.id }
             }
         }

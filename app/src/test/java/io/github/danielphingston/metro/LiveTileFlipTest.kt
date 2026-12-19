@@ -151,4 +151,39 @@ class LiveTileFlipTest {
         assertEquals(0, c.at(true, listOf(face("z"))))
         assertEquals(-1, c.at(false, listOf(face("z"))))
     }
+
+    @Test
+    fun flipCardDoesNotRecomposeEveryFrame() {
+        var showBack by mutableStateOf(false)
+        var frontCompositions = 0
+        var backCompositions = 0
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            MetroTheme(LauncherSettings()) {
+                io.github.danielphingston.metro.ui.start.FlipCard(
+                    showBack = showBack,
+                    front = { frontCompositions++; io.github.danielphingston.metro.ui.components.MetroText("front", io.github.danielphingston.metro.ui.theme.MetroType.body) },
+                    back = { backCompositions++; io.github.danielphingston.metro.ui.components.MetroText("back", io.github.danielphingston.metro.ui.theme.MetroType.body) },
+                )
+            }
+        }
+        rule.waitForIdle()
+        frontCompositions = 0
+        backCompositions = 0
+
+        rule.runOnUiThread { showBack = true }
+        rule.waitForIdle()
+        repeat(45) { rule.mainClock.advanceTimeBy(16) }
+        rule.mainClock.advanceTimeBy(200)
+        rule.onNodeWithText("back").assertExists()
+
+        rule.runOnUiThread { showBack = false }
+        rule.waitForIdle()
+        repeat(45) { rule.mainClock.advanceTimeBy(16) }
+        rule.mainClock.advanceTimeBy(200)
+        rule.onNodeWithText("front").assertExists()
+
+        org.junit.Assert.assertTrue("front should compose only when swapped back, got $frontCompositions", frontCompositions <= 2)
+        org.junit.Assert.assertTrue("back should compose only when swapped in, got $backCompositions", backCompositions <= 2)
+    }
 }

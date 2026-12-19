@@ -307,4 +307,53 @@ class BackupTest {
         )
         bad.forEach { assertEquals("This backup is damaged: a drawing in it can't be read.", message { Backup.decodeContents(it) }) }
     }
+
+    @Test
+    fun fullRoundTripPreservesNonExcludedKeysLayoutsAndInk() {
+        val inkBytes = InkCodec.encode(
+            listOf(
+                InkStroke(listOf(InkPoint(0.1f, 0.2f, 0.4f), InkPoint(0.8f, 0.7f, 0.6f)), InkStroke.PLAIN),
+                InkStroke(listOf(InkPoint(0.2f, 0.8f, 0.5f), InkPoint(0.5f, 0.3f, 0.5f)), 0xFF1BA1E2.toInt()),
+            ),
+        )
+        val layouts = LayoutsJson.encode(
+            LayoutSet(
+                active = 1,
+                layouts = listOf(
+                    SavedLayout(1, "home", "[]", mapOf("columns" to 6, "start_top_padding" to 24)),
+                    SavedLayout(2, "work", "[]", mapOf("columns" to 4, "tile_transparency" to 35)),
+                ),
+            ),
+        )
+        val prefs = mutablePreferencesOf(
+            stringPreferencesKey("theme") to ThemeMode.LIGHT.name,
+            intPreferencesKey("columns") to 6,
+            booleanPreferencesKey("same_grid_all_layouts") to true,
+            booleanPreferencesKey("app_list_most_used") to true,
+            stringPreferencesKey("layouts") to layouts,
+            stringPreferencesKey("tiles") to "[]",
+            stringPreferencesKey("weather_name") to "Pune",
+            doublePreferencesKey("weather_latitude") to 18.5204,
+            doublePreferencesKey("weather_longitude") to 73.8567,
+            booleanPreferencesKey("weather_fahrenheit") to false,
+            stringSetPreferencesKey("search_in_other_apps") to setOf("com.example.one", "com.example.two"),
+            // Excluded runtime keys must never be exported or decoded.
+            stringPreferencesKey("weather_forecast") to """{"temp":24}""",
+            longPreferencesKey("weather_fetched_at") to 999L,
+            stringPreferencesKey("assistant_last_question") to "secret",
+            longPreferencesKey("assistant_last_asked_at") to 123L,
+            booleanPreferencesKey("onboarding_done") to true,
+            intPreferencesKey("coach_marks") to 7,
+        )
+        val encoded = Backup.encode(prefs, "1.0.0", 1763700000000L, mapOf("ink-1763700000000-1" to inkBytes))
+        val decoded = Backup.decodeContents(encoded)
+        val expectedPrefs = prefs.asMap().filterKeys { it.name !in Backup.EXCLUDED_KEYS }
+        assertEquals(expectedPrefs, decoded.prefs.asMap())
+        assertEquals(null, message { Backup.checkKeyTypes(decoded.prefs) })
+        val restoredLayouts = LayoutsJson.decode(decoded.prefs[stringPreferencesKey(LayoutsJson.KEY)]!!)!!
+        assertEquals(listOf("home", "work"), restoredLayouts.layouts.map { it.name })
+        assertEquals(4, restoredLayouts.byId(2)!!.settings!!["columns"])
+        assertEquals(setOf("ink-1763700000000-1"), decoded.ink.keys)
+        assertTrue(decoded.ink.getValue("ink-1763700000000-1").contentEquals(inkBytes))
+    }
 }
