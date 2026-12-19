@@ -75,11 +75,13 @@ object WeatherStore {
     var latest: StoredWeather? = null
         private set
 
-    private fun cacheFile(context: Context): File =
-        File(context.applicationContext.noBackupFilesDir, CACHE_FILE)
+    private fun cacheFile(context: Context): File? {
+        val dir = context.applicationContext?.noBackupFilesDir ?: context.noBackupFilesDir ?: return null
+        return File(dir, CACHE_FILE)
+    }
 
     private suspend fun ensureCacheLoaded(context: Context) {
-        val file = cacheFile(context)
+        val file = cacheFile(context) ?: return
         if (cacheLoadedFor == file) return
         val loaded = withContext(Dispatchers.IO) { readCacheFile(file) }
         synchronized(cacheLock) {
@@ -183,7 +185,7 @@ object WeatherStore {
         if (samePlace != true || current.fahrenheit != inFahrenheit) return
         val entry = CachedForecast(place.latitude, place.longitude, inFahrenheit, json, now)
         val file = cacheFile(context)
-        withContext(Dispatchers.IO) { writeCacheFile(file, entry) }
+        if (file != null) withContext(Dispatchers.IO) { writeCacheFile(file, entry) }
         synchronized(cacheLock) {
             cacheLoadedFor = file
             cached.value = entry
@@ -200,9 +202,11 @@ object WeatherStore {
     /** Removes the cached forecast file and resets in-memory cache. */
     suspend fun clearForecast(context: Context) {
         val file = cacheFile(context)
-        withContext(Dispatchers.IO) {
-            file.delete()
-            File(file.parentFile, "$CACHE_FILE.tmp").delete()
+        if (file != null) {
+            withContext(Dispatchers.IO) {
+                file.delete()
+                File(file.parentFile, "$CACHE_FILE.tmp").delete()
+            }
         }
         synchronized(cacheLock) {
             cacheLoadedFor = file

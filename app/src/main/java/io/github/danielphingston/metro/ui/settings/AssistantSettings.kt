@@ -41,7 +41,8 @@ internal const val FILTER_FROM = 8
 fun AssistantChoiceControl(settings: LauncherSettings, repository: SettingsRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val apps by (context.applicationContext as MetroApplication).apps.apps.collectAsState()
+    val app = context.applicationContext as? MetroApplication
+    val apps = app?.apps?.apps?.collectAsState()?.value
     val launchable = apps.orEmpty()
     val installed = launchable.mapTo(HashSet()) { it.key.packageName }
     val current = AssistantChoice.resolve(settings.assistant, installed)

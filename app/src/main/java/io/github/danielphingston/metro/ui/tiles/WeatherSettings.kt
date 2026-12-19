@@ -211,7 +211,8 @@ private fun WeatherAppChoiceControl(settings: LauncherSettings, repository: Sett
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = Metro.colors
-    val apps by (context.applicationContext as MetroApplication).apps.apps.collectAsState()
+    val app = context.applicationContext as? MetroApplication
+    val apps = app?.apps?.apps?.collectAsState()?.value
     val launchable = apps.orEmpty()
     val installedPkgs = remember(launchable) { launchable.mapTo(HashSet()) { it.key.packageName } }
     val installedKnown = remember(installedPkgs) {

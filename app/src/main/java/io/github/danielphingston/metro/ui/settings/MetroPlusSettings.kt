@@ -137,7 +137,8 @@ internal fun AssistantSettingsSection(settings: LauncherSettings, repository: Se
     AssistantChoiceControl(settings, repository)
     Spacer(Modifier.height(10.dp))
     // Once its notification is gone the tile keeps the last reply, on this phone only; this wipes it.
-    val lastReply by (context.applicationContext as MetroApplication).assistantReply.reply.collectAsState()
+    val app = context.applicationContext as? MetroApplication
+    val lastReply = app?.assistantReply?.reply?.collectAsState()?.value
     MetroText(
         "The tile keeps the last reply after its notification is gone. It is stored on this phone only " +
             "and left out of backups.",
@@ -145,8 +146,8 @@ internal fun AssistantSettingsSection(settings: LauncherSettings, repository: Se
         color = Metro.colors.subtle,
     )
     Spacer(Modifier.height(8.dp))
-    if (lastReply != null) {
-        MetroButton("clear last reply", onClick = { (context.applicationContext as MetroApplication).assistantReply.clear() })
+    if (lastReply != null && app != null) {
+        MetroButton("clear last reply", onClick = { app.assistantReply.clear() })
     } else {
         MetroText("No saved reply", MetroType.caption, color = Metro.colors.subtle)
     }
