@@ -232,19 +232,6 @@
             </intent-filter>
         </activity>
 
-        <!-- WorkManager starts on first use instead of at every process start; see
-             MetroApplication.workManagerConfiguration. -->
-        <provider
-            android:name="androidx.startup.InitializationProvider"
-            android:authorities="${applicationId}.androidx-startup"
-            android:exported="false"
-            tools:node="merge">
-            <meta-data
-                android:name="androidx.work.WorkManagerInitializer"
-                android:value="androidx.startup"
-                tools:node="remove" />
-        </provider>
-
         <service
             android:name=".live.MetroNotificationListener"
             android:exported="true"

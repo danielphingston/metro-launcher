@@ -78,14 +78,12 @@ fun WeatherTile(tile: ResolvedTile, cellSize: Dp, flipped: Boolean) {
         stored?.forecastJson?.let { runCatching { WeatherParser.forecast(it) }.getOrNull() }
     }
 
-    val latest by rememberUpdatedState(stored)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(stored?.place) {
         if (stored?.place == null) return@LaunchedEffect
-        WeatherRefresh.schedulePeriodic(context)
-        // Each time the launcher comes back to the front, top up an old forecast.
+        // Each time the launcher comes back to the front, top up an old forecast in the foreground.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (latest?.let(WeatherRefresh::isStale) == true) WeatherRefresh.refreshNow(context)
+            WeatherRefresh.refreshIfStale(context)
             // The device location moves. This stops with the screen; the refresh is retried next time.
             WeatherLocation.refreshIfDue(context)
         }

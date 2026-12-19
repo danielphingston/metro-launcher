@@ -5,7 +5,6 @@ import io.github.danielphingston.metro.data.InkStore
 import io.github.danielphingston.metro.data.InkStroke
 import io.github.danielphingston.metro.data.metroDataStore
 import android.app.Application
-import androidx.work.Configuration
 import io.github.danielphingston.metro.data.AppRepository
 import io.github.danielphingston.metro.data.AssistantReplyStore
 import io.github.danielphingston.metro.data.LastAskedStore
@@ -42,7 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Process-wide singletons. The launcher process is long-lived, so these are created once. */
-class MetroApplication : Application(), Configuration.Provider {
+class MetroApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     lateinit var apps: AppRepository
@@ -243,16 +242,6 @@ class MetroApplication : Application(), Configuration.Provider {
                 .flatMap { InkStore.referencedBy(it) }
         withContext(Dispatchers.IO) { ink.deleteAllBut(referenced, keepSince = System.currentTimeMillis() - 10 * 60_000L) }
     }
-
-    /**
-     * WorkManager (only the weather refresh uses it) starts on first use, not at every process
-     * start. If its database can't be opened it reports that to the handler below, which would
-     * otherwise be an uncaught exception on every start; the weather tile then just stops refreshing.
-     */
-    override val workManagerConfiguration: Configuration
-        get() = Configuration.Builder()
-            .setInitializationExceptionHandler { /* Nothing to do: weather refreshes are dropped. */ }
-            .build()
 
     /**
      * The launcher stays in memory while other apps run, so it gives its bitmap caches back as the
