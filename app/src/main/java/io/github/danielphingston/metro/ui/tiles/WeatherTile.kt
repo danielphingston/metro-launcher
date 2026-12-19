@@ -10,13 +10,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,18 +27,21 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.danielphingston.metro.data.SearchEngine
 import io.github.danielphingston.metro.data.TileSize
 import io.github.danielphingston.metro.live.weather.DayForecast
 import io.github.danielphingston.metro.live.weather.Forecast
-import io.github.danielphingston.metro.live.weather.WeatherParser
+import io.github.danielphingston.metro.live.weather.StoredWeather
 import io.github.danielphingston.metro.live.weather.WeatherLocation
+import io.github.danielphingston.metro.live.weather.WeatherParser
 import io.github.danielphingston.metro.live.weather.WeatherPlace
 import io.github.danielphingston.metro.live.weather.WeatherRefresh
+import io.github.danielphingston.metro.live.weather.WeatherRefreshState
 import io.github.danielphingston.metro.live.weather.WeatherStore
-import io.github.danielphingston.metro.live.weather.StoredWeather
 import io.github.danielphingston.metro.ui.ResolvedTile
 import io.github.danielphingston.metro.ui.components.MetroText
 import io.github.danielphingston.metro.ui.settings.SettingsActivity
+import io.github.danielphingston.metro.ui.settings.SettingsPage
 import io.github.danielphingston.metro.ui.start.FlipCard
 import io.github.danielphingston.metro.ui.start.TileLabel
 import io.github.danielphingston.metro.ui.start.TileMetrics
@@ -48,20 +51,49 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 object WeatherTiles {
-    private const val SAMSUNG_WEATHER = "com.sec.android.daemonapp"
+    /** Stored value for [LauncherSettings.weatherApp] meaning always open web search in the browser. */
+    const val BROWSER = "browser"
+
+    /** Common Android weather apps auto-detected when the user leaves the choice on "automatic". */
+    val KNOWN_APPS: List<Pair<String, String>> = listOf(
+        "com.sec.android.daemonapp" to "Samsung Weather",
+        "com.google.android.apps.weather" to "Pixel Weather",
+        "org.breezyweather" to "Breezy Weather",
+        "wangdaye.com.geometricweather" to "Geometric Weather",
+        "com.weawow" to "Weawow",
+        "widget.dd.com.overdrop.free" to "Overdrop",
+        "com.accuweather.android" to "AccuWeather",
+        "com.weather.Weather" to "The Weather Channel",
+        "com.yahoo.mobile.client.android.weather" to "Yahoo Weather",
+        "com.miui.weather2" to "Xiaomi Weather",
+        "com.oneplus.weather" to "OnePlus Weather",
+        "com.coloros.weather2" to "ColorOS Weather",
+        "com.sonyericsson.android.weather" to "Sony Weather",
+    )
 
     /**
-     * What tapping the weather tile opens: Metro settings to pick a location, else Samsung
-     * Weather if installed, else a web forecast for the place.
+     * What tapping the weather tile opens: Settings > Tiles > Weather to pick a location when none
+     * is set; otherwise the chosen [weatherApp], or the first installed known weather app when
+     * [weatherApp] is null, falling back to the user's [searchEngine] in the browser.
      */
-    fun intent(context: Context): Intent? {
+    fun intent(
+        context: Context,
+        weatherApp: String? = null,
+        searchEngine: SearchEngine = SearchEngine.GOOGLE,
+    ): Intent? {
         // The tile keeps this up to date while it is shown, so a tap never waits for DataStore.
         val place = WeatherStore.latest?.place
-            ?: return Intent(context, SettingsActivity::class.java)
-        context.packageManager.getLaunchIntentForPackage(SAMSUNG_WEATHER)?.let { return it }
+            ?: return SettingsActivity.intent(context, SettingsPage.TILES, anchor = "weather")
+        if (weatherApp != null && weatherApp != BROWSER) {
+            context.packageManager.getLaunchIntentForPackage(weatherApp)?.let { return it }
+        } else if (weatherApp == null) {
+            for ((pkg, _) in KNOWN_APPS) {
+                context.packageManager.getLaunchIntentForPackage(pkg)?.let { return it }
+            }
+        }
         // A plain "weather" search uses the searcher's own location.
         val query = if (place.isDeviceLocation) "weather" else "weather ${place.name}"
-        return Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}"))
+        return Intent(Intent.ACTION_VIEW, Uri.parse(searchEngine.searchUrl(query)))
     }
 }
 
@@ -74,6 +106,7 @@ fun WeatherTile(tile: ResolvedTile, cellSize: Dp, flipped: Boolean) {
     val context = LocalContext.current
     val m = rememberTileMetrics(cellSize)
     val stored by remember { WeatherStore.stored(context) }.collectAsStateWithLifecycle<StoredWeather?>(null)
+    val refresh by WeatherRefresh.state.collectAsStateWithLifecycle()
     val forecast = remember(stored?.forecastJson) {
         stored?.forecastJson?.let { runCatching { WeatherParser.forecast(it) }.getOrNull() }
     }
@@ -94,7 +127,7 @@ fun WeatherTile(tile: ResolvedTile, cellSize: Dp, flipped: Boolean) {
     FlipCard(
         showBack = flipped && size != TileSize.SMALL && forecast != null,
         front = {
-            if (place == null) NotSetFace(size, tile.label, m) else WeatherFront(size, place, forecast, tile.label, m)
+            if (place == null) NotSetFace(size, tile.label, m) else WeatherFront(size, place, forecast, tile.label, m, refresh)
         },
         back = { if (forecast != null) WeatherBack(size, forecast, tile.label, m) },
     )
@@ -127,52 +160,110 @@ private fun NotSetFace(size: TileSize, label: String, m: TileMetrics) {
 }
 
 @Composable
-internal fun WeatherFront(size: TileSize, place: WeatherPlace, forecast: Forecast?, label: String, m: TileMetrics) {
+internal fun WeatherFront(
+    size: TileSize,
+    place: WeatherPlace,
+    forecast: Forecast?,
+    label: String,
+    m: TileMetrics,
+    refresh: WeatherRefreshState = WeatherRefreshState(),
+) {
     val white = Metro.colors.onAccent
     Box(Modifier.fillMaxSize()) {
         if (size == TileSize.SMALL) {
-            MetroText(
-                degrees(forecast?.temperature),
-                MetroType.style(m.text(28f), FontWeight.Light),
-                color = white,
-                maxLines = 1,
-                modifier = Modifier.align(Alignment.Center),
-            )
+            if (forecast != null) {
+                Column(
+                    Modifier.align(Alignment.Center).padding(horizontal = m.dp(4f)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(m.dp(2f)),
+                ) {
+                    WeatherGlyph(forecast.condition, forecast.isDay, m.dp(34f))
+                    MetroText(
+                        degrees(forecast.temperature),
+                        MetroType.style(m.text(22f), FontWeight.Light),
+                        color = white,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                val status = when {
+                    refresh.refreshing -> "loading…"
+                    refresh.error != null -> refresh.error
+                    else -> "--"
+                }
+                MetroText(
+                    status,
+                    MetroType.style(m.text(if (status == "--") 26f else 12f), FontWeight.Light).copy(textAlign = TextAlign.Center),
+                    color = white,
+                    maxLines = 2,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = m.dp(4f)),
+                )
+            }
             return@Box
         }
-        // Wide and large tiles show the same face, just bigger.
+
         val scale = when (size) {
-            TileSize.LARGE -> 1.5f
-            TileSize.MEDIUM -> 0.75f
-            else -> 1f
+            TileSize.LARGE -> 1.35f
+            TileSize.MEDIUM -> 0.72f
+            else -> 0.92f
         }
+        val today = forecast?.today
         Row(
-            Modifier.padding(start = m.dp(8f), top = m.dp(6f)),
+            Modifier
+                .fillMaxWidth()
+                .padding(start = m.dp(8f), top = m.dp(6f), end = m.dp(10f)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (forecast != null) {
-                WeatherGlyph(forecast.condition, forecast.isDay, m.dp(72f * scale))
-                Spacer(Modifier.width(m.dp(8f * scale)))
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    WeatherGlyph(forecast.condition, forecast.isDay, m.dp(64f * scale))
+                    Spacer(Modifier.width(m.dp(6f * scale)))
+                    MetroText(
+                        degrees(forecast.temperature),
+                        MetroType.style(m.text(58f * scale), FontWeight.Light),
+                        color = white,
+                        maxLines = 1,
+                    )
+                }
+                if (size != TileSize.MEDIUM && today != null) {
+                    val detail = scale.coerceAtMost(1.15f)
+                    Spacer(Modifier.width(m.dp(6f)))
+                    Column(horizontalAlignment = Alignment.End) {
+                        MetroText(forecast.condition.label, MetroType.style(m.text(16f * detail)), color = white, maxLines = 1)
+                        MetroText("high ${degrees(today.high)}", MetroType.style(m.text(14f * detail)), color = white, maxLines = 1)
+                        MetroText("low ${degrees(today.low)}", MetroType.style(m.text(14f * detail)), color = white, maxLines = 1)
+                    }
+                }
+            } else {
+                val status = when {
+                    refresh.refreshing -> "loading…"
+                    refresh.error != null -> refresh.error
+                    else -> "--"
+                }
+                MetroText(
+                    status,
+                    MetroType.style(m.text(if (status == "--") 58f * scale else 22f * scale), FontWeight.Light),
+                    color = white,
+                    maxLines = 2,
+                )
             }
-            MetroText(
-                degrees(forecast?.temperature),
-                MetroType.style(m.text(64f * scale), FontWeight.Light),
-                color = white,
-                maxLines = 1,
-            )
         }
-        val today = forecast?.today
-        if (size != TileSize.MEDIUM && forecast != null && today != null) {
-            val detail = scale.coerceAtMost(1.2f)
-            Column(
-                Modifier.align(Alignment.TopEnd).padding(top = m.dp(12f), end = m.dp(10f)),
-                horizontalAlignment = Alignment.End,
+
+        // On LARGE (4x4), use the middle band for a 3-day outlook so the face feels balanced.
+        if (size == TileSize.LARGE && forecast != null && forecast.days.size > 1) {
+            Row(
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(top = m.dp(36f), start = m.dp(8f), end = m.dp(8f)),
+                horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                MetroText(forecast.condition.label, MetroType.style(m.text(17f * detail)), color = white, maxLines = 1)
-                MetroText("high ${degrees(today.high)}", MetroType.style(m.text(15f * detail)), color = white)
-                MetroText("low ${degrees(today.low)}", MetroType.style(m.text(15f * detail)), color = white)
+                forecast.days.drop(1).take(3).forEach { day ->
+                    DayColumn(day, scale = 1.05f, Modifier.weight(1f), m)
+                }
             }
         }
+
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
             MetroText(
                 place.shownName,
@@ -195,6 +286,7 @@ internal fun WeatherBack(size: TileSize, forecast: Forecast, label: String, m: T
             Column(Modifier.padding(start = m.dp(8f), top = m.dp(8f), end = m.dp(8f))) {
                 MetroText(forecast.condition.label, MetroType.style(m.text(24f), FontWeight.Light), color = white, maxLines = 2)
                 if (today != null) {
+                    Spacer(Modifier.height(m.dp(2f)))
                     MetroText("high ${degrees(today.high)}", MetroType.style(m.text(17f)), color = white)
                     MetroText("low ${degrees(today.low)}", MetroType.style(m.text(17f)), color = white)
                 }

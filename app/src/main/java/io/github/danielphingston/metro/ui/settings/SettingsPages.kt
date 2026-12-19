@@ -283,7 +283,7 @@ internal fun TilesPage(settings: LauncherSettings, repository: SettingsRepositor
         }
     }
 
-    WeatherSettingsSection()
+    WeatherSettingsSection(settings, repository)
     PhotosSettingsSection()
     PeopleSettingsSection()
 }

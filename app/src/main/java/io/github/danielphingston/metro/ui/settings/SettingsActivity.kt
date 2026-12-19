@@ -131,11 +131,19 @@ class SettingsActivity : ComponentActivity() {
     }
 
     internal companion object {
-        private const val EXTRA_PAGE = "page"
+        internal const val EXTRA_PAGE = "page"
+        internal const val EXTRA_ANCHOR = "anchor"
 
-        /** Opens settings on [page] (the menu when null), e.g. so a tile that needs a choice can take the user to it. */
-        fun intent(context: android.content.Context, page: SettingsPage? = null): android.content.Intent =
-            android.content.Intent(context, SettingsActivity::class.java).apply { page?.let { putExtra(EXTRA_PAGE, it.name) } }
+        /** Opens settings on [page] (the menu when null), optionally scrolling to [anchor]. */
+        fun intent(
+            context: android.content.Context,
+            page: SettingsPage? = null,
+            anchor: String? = null,
+        ): android.content.Intent =
+            android.content.Intent(context, SettingsActivity::class.java).apply {
+                page?.let { putExtra(EXTRA_PAGE, it.name) }
+                anchor?.let { putExtra(EXTRA_ANCHOR, it) }
+            }
     }
 }
 

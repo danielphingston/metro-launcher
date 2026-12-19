@@ -825,7 +825,7 @@ fun StartScreen(
             onSetSpan = { w, h -> viewModel.setSpan(tile.spec.id, w, h) },
             onLaunch = { bounds ->
                 if (!ToolTaps.activate(view, tile.spec.id, tile.spec.content, viewModel::updateTool)) {
-                    activateTile(context, tile, bounds, launcher, defaults, state, quickUnlocked, settings.lemmyApp)
+                    activateTile(context, tile, bounds, launcher, defaults, state, quickUnlocked, settings.lemmyApp, settings.weatherApp, settings.searchEngine)
                 }
             },
             onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
@@ -1088,6 +1088,10 @@ fun StartScreen(
                     onFeedAddress = {
                         state.stylingId = null
                         state.feedAddressId = id
+                    },
+                    onWeatherLocation = {
+                        state.stylingId = null
+                        launcher.start(SettingsActivity.intent(context, SettingsPage.TILES, anchor = "weather"), null)
                     },
                     onDismiss = { state.stylingId = null },
                 )
@@ -1734,6 +1738,8 @@ private fun activateTile(
     state: StartState,
     quickUnlocked: Boolean,
     lemmyApp: String?,
+    weatherApp: String?,
+    searchEngine: io.github.danielphingston.metro.data.SearchEngine,
 ) {
     when (val content = tile.spec.content) {
         is TileContent.App -> tile.app?.let { launcher.launch(it, bounds) }
@@ -1746,7 +1752,7 @@ private fun activateTile(
         }
         // A hosted widget handles its own taps; a tile whose widget is gone offers to set it up again.
         is TileContent.Widget -> if (WidgetTiles.providerInfo(context, content.appWidgetId) == null) state.restoringWidgetId = tile.spec.id
-        TileContent.Weather -> WeatherTiles.intent(context)?.let { launcher.start(it, bounds) }
+        TileContent.Weather -> WeatherTiles.intent(context, weatherApp, searchEngine)?.let { launcher.start(it, bounds) }
         TileContent.Photos -> PhotosTiles.intent(context, defaults)?.let { launcher.start(it, bounds) }
         TileContent.People -> PeopleTiles.intent(context)?.let { launcher.start(it, bounds) }
         is TileContent.QuickSetting -> QuickSettingTiles.activate(context, content.kind, quickUnlocked)

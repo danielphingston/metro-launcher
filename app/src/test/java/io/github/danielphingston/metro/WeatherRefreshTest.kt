@@ -192,4 +192,30 @@ class WeatherRefreshTest {
             assertTrue(tooLarge)
         }
     }
+
+    @Test
+    fun weatherTileIntentDeepLinksWhenUnsetAndUsesSearchEngineFallback() = runBlocking {
+        // Unconfigured -> Settings > Tiles#weather
+        val unset = io.github.danielphingston.metro.ui.tiles.WeatherTiles.intent(context)
+        assertNotNull(unset)
+        assertEquals(
+            io.github.danielphingston.metro.ui.settings.SettingsPage.TILES.name,
+            unset!!.getStringExtra(io.github.danielphingston.metro.ui.settings.SettingsActivity.EXTRA_PAGE),
+        )
+        assertEquals(
+            "weather",
+            unset.getStringExtra(io.github.danielphingston.metro.ui.settings.SettingsActivity.EXTRA_ANCHOR),
+        )
+
+        // Configured + BROWSER + DuckDuckGo -> DuckDuckGo weather query
+        WeatherStore.setPlace(context, place)
+        WeatherStore.read(context)
+        val ddg = io.github.danielphingston.metro.ui.tiles.WeatherTiles.intent(
+            context,
+            weatherApp = io.github.danielphingston.metro.ui.tiles.WeatherTiles.BROWSER,
+            searchEngine = io.github.danielphingston.metro.data.SearchEngine.DUCKDUCKGO,
+        )
+        assertNotNull(ddg)
+        assertTrue(ddg!!.data.toString().startsWith("https://duckduckgo.com/?q=weather"))
+    }
 }

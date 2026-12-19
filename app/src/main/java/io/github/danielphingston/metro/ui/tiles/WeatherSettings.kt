@@ -5,32 +5,37 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.danielphingston.metro.MetroApplication
+import io.github.danielphingston.metro.data.LauncherSettings
+import io.github.danielphingston.metro.data.ListFilter
+import io.github.danielphingston.metro.data.SettingsRepository
 import io.github.danielphingston.metro.live.weather.DeviceLocation
 import io.github.danielphingston.metro.live.weather.StoredWeather
 import io.github.danielphingston.metro.live.weather.WeatherApi
@@ -38,10 +43,11 @@ import io.github.danielphingston.metro.live.weather.WeatherPlace
 import io.github.danielphingston.metro.live.weather.WeatherRefresh
 import io.github.danielphingston.metro.live.weather.WeatherStore
 import io.github.danielphingston.metro.ui.components.MetroButton
+import io.github.danielphingston.metro.ui.components.MetroChoice
 import io.github.danielphingston.metro.ui.components.MetroText
 import io.github.danielphingston.metro.ui.components.SearchField
 import io.github.danielphingston.metro.ui.components.SearchFieldStyle
-import io.github.danielphingston.metro.ui.components.metroTilt
+import io.github.danielphingston.metro.ui.settings.FILTER_FROM
 import io.github.danielphingston.metro.ui.settings.Section
 import io.github.danielphingston.metro.ui.theme.Metro
 import io.github.danielphingston.metro.ui.theme.MetroType
@@ -51,14 +57,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import java.io.IOException
 
-/** Section in Metro settings (location, units). */
+/** Section in Metro settings (location, units, weather app). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WeatherSettingsSection() {
+fun WeatherSettingsSection(settings: LauncherSettings, repository: SettingsRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = Metro.colors
     val stored by remember { WeatherStore.stored(context) }.collectAsStateWithLifecycle(StoredWeather())
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var searchId by remember { mutableIntStateOf(0) }
     var results by remember { mutableStateOf<List<WeatherPlace>>(emptyList()) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -117,13 +124,18 @@ fun WeatherSettingsSection() {
     if (place != null && place.detail.isNotEmpty()) MetroText(place.detail, MetroType.caption, color = colors.subtle)
     Spacer(Modifier.height(10.dp))
 
-    SearchField(
-        query,
-        { query = it },
-        placeholder = "search for a city",
-        style = SearchFieldStyle.OUTLINED,
-        onSearch = { if (query.isNotBlank()) searchId++ },
-    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SearchField(
+            query,
+            { query = it },
+            placeholder = "search for a city",
+            style = SearchFieldStyle.OUTLINED,
+            onSearch = { if (query.isNotBlank()) searchId++ },
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        MetroButton("search", onClick = { if (query.isNotBlank()) searchId++ })
+    }
     results.forEach { result ->
         Column(
             Modifier
@@ -140,30 +152,43 @@ fun WeatherSettingsSection() {
 
     MetroText(
         "\"Use my location\" sends your approximate location, rounded to about 1 km, to open-meteo.com " +
-            "to get the forecast, and again about once an hour to keep it current. " +
+            "to get the forecast, and again at most once an hour when you open Start. " +
             "Searching for a city sends what you type to open-meteo.com.",
         MetroType.caption,
         color = colors.subtle,
     )
     Spacer(Modifier.height(8.dp))
-    MetroButton("use my location", onClick = {
-        if (DeviceLocation.hasPermission(context)) locate() else locationRequest.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-    })
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetroButton("use my location", onClick = {
+            if (DeviceLocation.hasPermission(context)) locate() else locationRequest.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        })
+        if (place != null) {
+            MetroButton("clear location", onClick = {
+                results = emptyList()
+                status = null
+                scope.launch { WeatherStore.clearPlace(context) }
+            })
+        }
+    }
     Spacer(Modifier.height(16.dp))
 
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("°C" to false, "°F" to true).forEach { (label, fahrenheit) ->
-            UnitChoice(label, stored.fahrenheit == fahrenheit) {
+            MetroChoice(label, stored.fahrenheit == fahrenheit, {
                 scope.launch {
                     WeatherStore.setFahrenheit(context, fahrenheit)
                     if (stored.place != null) WeatherRefresh.onSettingsChanged(context)
                 }
-            }
+            })
         }
     }
+
+    Spacer(Modifier.height(16.dp))
+    WeatherAppChoiceControl(settings, repository)
+
     Spacer(Modifier.height(10.dp))
     MetroText(
-        "Updates about once an hour while a weather tile is on your start screen.",
+        "Updates when you open Start, at most once an hour.",
         MetroType.caption,
         color = colors.subtle,
     )
@@ -180,18 +205,70 @@ fun WeatherSettingsSection() {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UnitChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun WeatherAppChoiceControl(settings: LauncherSettings, repository: SettingsRepository) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val colors = Metro.colors
-    Box(
-        Modifier
-            .metroTilt()
-            .border(2.dp, if (selected) colors.accent else colors.foreground)
-            .background(if (selected) colors.accent else colors.background)
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .semantics { this.selected = selected }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        MetroText(label, MetroType.body, color = if (selected) colors.onSolidAccent else colors.foreground)
+    val apps by (context.applicationContext as MetroApplication).apps.apps.collectAsState()
+    val launchable = apps.orEmpty()
+    val installedPkgs = remember(launchable) { launchable.mapTo(HashSet()) { it.key.packageName } }
+    val installedKnown = remember(installedPkgs) {
+        WeatherTiles.KNOWN_APPS.filter { (pkg, _) -> pkg in installedPkgs }
+    }
+    val knownSet = remember(installedKnown) { installedKnown.mapTo(HashSet()) { it.first } }
+    val current = settings.weatherApp
+    val currentIsOther = current != null && current != WeatherTiles.BROWSER && current !in knownSet
+    var showOthers by rememberSaveable { mutableStateOf(false) }
+
+    MetroText("Open on tap", MetroType.body)
+    MetroText(
+        "Automatic opens an installed weather app if found, otherwise searches with your web search engine.",
+        MetroType.caption,
+        color = colors.subtle,
+    )
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MetroChoice("automatic", current == null, {
+            showOthers = false
+            scope.launch { repository.setWeatherApp(null) }
+        })
+        installedKnown.forEach { (pkg, label) ->
+            MetroChoice(label, current == pkg, {
+                showOthers = false
+                scope.launch { repository.setWeatherApp(pkg) }
+            })
+        }
+        MetroChoice("browser", current == WeatherTiles.BROWSER, {
+            showOthers = false
+            scope.launch { repository.setWeatherApp(WeatherTiles.BROWSER) }
+        })
+        if (launchable.isNotEmpty()) {
+            val otherLabel = if (currentIsOther) {
+                "other: ${launchable.firstOrNull { it.key.packageName == current }?.label ?: current}"
+            } else {
+                "other app"
+            }
+            MetroChoice(otherLabel, currentIsOther || showOthers, { showOthers = !showOthers })
+        }
+    }
+    if (showOthers && launchable.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        var filter by rememberSaveable { mutableStateOf("") }
+        if (launchable.size > FILTER_FROM) {
+            SearchField(filter, { filter = it }, placeholder = "filter apps", style = SearchFieldStyle.OUTLINED)
+            Spacer(Modifier.height(8.dp))
+        }
+        val shown = launchable.filter { ListFilter.matches(filter, it.label) }
+        if (shown.isEmpty()) MetroText("no app matches “${filter.trim()}”", MetroType.caption, color = colors.subtle)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            shown.forEach { app ->
+                MetroChoice(app.label, current == app.key.packageName, {
+                    showOthers = false
+                    scope.launch { repository.setWeatherApp(app.key.packageName) }
+                })
+            }
+        }
     }
 }

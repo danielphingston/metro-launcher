@@ -153,6 +153,8 @@ data class LauncherSettings(
     val assistant: String? = null,
     /** The app that opens Lemmy feed tiles' posts (a package), or null for the system's choice (usually the browser). */
     val lemmyApp: String? = null,
+    /** The app that opens when tapping the weather tile: null for automatic, "browser" for web search, or a package name. */
+    val weatherApp: String? = null,
     /** The smart search features that are switched on; they only act while Metro Plus is unlocked. */
     val smartFeatures: Set<SmartFeature> = SmartFeature.defaults,
     /** The built-in apps "search in apps" offers; it only acts while that smart feature is on. */
@@ -313,6 +315,7 @@ class SettingsRepository(private val context: Context) {
         val swingPages = booleanPreferencesKey("swing_pages")
         val assistant = stringPreferencesKey("assistant_package")
         val lemmyApp = stringPreferencesKey("lemmy_app")
+        val weatherApp = stringPreferencesKey("weather_app")
         val lastQuestion = stringPreferencesKey("assistant_last_question")
         val lastAskedAt = longPreferencesKey("assistant_last_asked_at")
 
@@ -422,6 +425,7 @@ class SettingsRepository(private val context: Context) {
             swingPages = this[Keys.swingPages] ?: defaults.swingPages,
             assistant = this[Keys.assistant],
             lemmyApp = this[Keys.lemmyApp],
+            weatherApp = this[Keys.weatherApp],
             smartFeatures = SmartFeature.entries.filterTo(LinkedHashSet()) { this[Keys.smart(it)] ?: it.defaultOn },
             searchInApps = SearchInApp.entries.filterTo(LinkedHashSet()) { this[Keys.searchInApp(it)] ?: it.defaultOn },
             searchInOtherApps = this[Keys.searchInOtherApps].orEmpty(),
@@ -565,6 +569,11 @@ class SettingsRepository(private val context: Context) {
     /** The app for Lemmy posts; null goes back to the system's choice. */
     suspend fun setLemmyApp(packageName: String?) = context.metroDataStore.edit {
         if (packageName == null) it.remove(Keys.lemmyApp) else it[Keys.lemmyApp] = packageName
+    }
+
+    /** The app for tapping the weather tile; null for automatic, "browser" for web search, or a package. */
+    suspend fun setWeatherApp(packageName: String?) = context.metroDataStore.edit {
+        if (packageName == null) it.remove(Keys.weatherApp) else it[Keys.weatherApp] = packageName
     }
 
     /** [packageName] null switches the assistant off; a package chooses it. Either ends the automatic default. */
