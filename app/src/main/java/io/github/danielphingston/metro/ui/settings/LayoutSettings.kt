@@ -82,17 +82,13 @@ internal fun StartLayoutsSectionContent(
 ) {
     val colors = Metro.colors
     if (!unlocked) {
-        Spacer(Modifier.height(36.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-            LockGlyph(colors.subtle, Modifier.padding(top = 10.dp).size(width = 20.dp, height = 22.dp))
-            Column(Modifier.weight(1f)) {
-                MetroText("layouts · metro plus", MetroType.sectionTitle)
-                Spacer(Modifier.height(4.dp))
-                MetroText(LAYOUTS_PITCH, MetroType.caption, color = colors.subtle)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        MetroButton("unlock with Metro Plus", onClick = onUnlock)
+        PlusGateBanner(
+            LAYOUTS_PITCH,
+            onOpenMetroPlus = onUnlock,
+            title = "layouts · metro plus",
+            titleStyle = MetroType.sectionTitle,
+            topSpace = 36.dp,
+        )
         return
     }
     Section("layouts", anchor = "layouts")
@@ -160,8 +156,9 @@ internal fun LayoutsPage() {
     val set by repository.layouts.collectAsState()
     val scope = rememberCoroutineScope()
     val colors = Metro.colors
-    var open by remember { mutableStateOf<Long?>(null) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     var edit by remember { mutableStateOf<LayoutEdit?>(null) }
+    androidx.activity.compose.BackHandler(enabled = edit != null) { edit = null }
 
     Spacer(Modifier.height(12.dp))
     MetroText(

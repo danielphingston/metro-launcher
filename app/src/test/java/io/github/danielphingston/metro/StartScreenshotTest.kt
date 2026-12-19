@@ -578,7 +578,7 @@ class StartScreenshotTest {
                 .padding(start = 20.dp, end = 20.dp, top = 40.dp),
         ) {
             MetroText("METRO SETTINGS", MetroType.appName, color = Metro.colors.subtle)
-            MetroText("start+theme", MetroType.pageTitle, maxLines = 1)
+            MetroText("start", MetroType.pageTitle, maxLines = 1)
             Section("start background")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetroChoice("solid", false, {}, Modifier.weight(1f))

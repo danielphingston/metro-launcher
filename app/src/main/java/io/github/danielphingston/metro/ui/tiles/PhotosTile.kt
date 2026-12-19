@@ -63,7 +63,9 @@ object PhotosTiles {
      */
     fun intent(context: Context, defaults: DefaultApps): Intent? {
         // The tile collects the photo list while shown, which keeps this copy current.
-        if (PhotoSource.latest.isEmpty()) return Intent(context, SettingsActivity::class.java)
+        if (PhotoSource.latest.isEmpty()) {
+            return SettingsActivity.intent(context, io.github.danielphingston.metro.ui.settings.SettingsPage.TILES, anchor = "photos")
+        }
         return defaults.gallery?.let { context.packageManager.getLaunchIntentForPackage(it) }
             ?: Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)
     }

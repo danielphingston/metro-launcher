@@ -99,16 +99,7 @@ internal fun SearchKeywordsPageHost(settings: LauncherSettings, repository: Sett
 /** What a locked page shows: the feature, locked like in the smart search list, and the way to unlock it. */
 @Composable
 private fun LockedPage(title: String, description: String, onUnlock: () -> Unit) {
-    Spacer(Modifier.height(24.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-        LockGlyph(Metro.colors.subtle, Modifier.padding(top = 4.dp).size(width = 20.dp, height = 22.dp))
-        Column(Modifier.weight(1f)) {
-            MetroText(title, MetroType.body)
-            MetroText(description, MetroType.caption, color = Metro.colors.subtle)
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    MetroButton("unlock with Metro Plus", onClick = onUnlock)
+    PlusGateBanner(description, onOpenMetroPlus = onUnlock, title = title, topSpace = 24.dp)
 }
 
 /** One entry of the search-in-apps list. */
@@ -142,7 +133,7 @@ internal fun SearchInAppsPage(
         return
     }
     val scope = rememberCoroutineScope()
-    var filter by remember { mutableStateOf(initialFilter) }
+    var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialFilter) }
     val entries = SearchInApp.entries.map { app ->
         SearchInEntry(
             SearchInOrdering.builtInId(app), app.label, searchInAppNote(app), SearchInApps.icon(apps, app),
@@ -167,11 +158,11 @@ internal fun SearchInAppsPage(
     SearchField(filter, { filter = it }, placeholder = "filter apps", style = SearchFieldStyle.OUTLINED)
 
     Section("order")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SearchInOrder.entries.forEach { order ->
-            MetroChoice(order.label, settings.searchInOrder == order, { scope.launch { repository.setSearchInOrder(order) } })
-        }
-    }
+    io.github.danielphingston.metro.ui.components.MetroChoiceGroup(
+        SearchInOrder.entries.map { it to it.label },
+        settings.searchInOrder,
+        { order -> scope.launch { repository.setSearchInOrder(order) } },
+    )
     Spacer(Modifier.height(8.dp))
     MetroText(
         if (custom) {

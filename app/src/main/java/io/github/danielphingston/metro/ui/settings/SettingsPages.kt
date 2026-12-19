@@ -70,42 +70,47 @@ internal fun StartPage(settings: LauncherSettings, repository: SettingsRepositor
         // Tiles keep about a phone's size on a tablet, so more columns fill the wider screen; auto picks the count.
         MetroText("tiles per row", MetroType.caption, color = colors.subtle, modifier = Modifier.settingAnchor("tiles_per_row"))
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(LauncherSettings.AUTO_COLUMNS, 4, 6, 8).forEach { count ->
-                MetroChoice(
-                    if (count == LauncherSettings.AUTO_COLUMNS) "auto" else "$count",
-                    settings.columns == count,
-                    { scope.launch { repository.setColumns(count) } },
-                )
-            }
-        }
+        MetroChoiceGroup(
+            listOf(LauncherSettings.AUTO_COLUMNS, 4, 6, 8).map { count ->
+                count to if (count == LauncherSettings.AUTO_COLUMNS) "auto" else "$count"
+            },
+            settings.columns,
+            { count -> scope.launch { repository.setColumns(count) } },
+        )
         Spacer(Modifier.height(10.dp))
     } else {
         MetroToggle(
             "Show more tiles",
             settings.columns > 4,
             { scope.launch { repository.setColumns(if (it) 6 else 4) } },
+            description = if (settings.columns > 4) "Three medium tiles per row" else "Two medium tiles per row",
             modifier = Modifier.settingAnchor("tiles_per_row"),
         )
     }
     MetroText("Start screen padding", MetroType.caption, color = colors.subtle, modifier = Modifier.settingAnchor("start_padding"))
-    PaddingSlider("Top", settings.startTopPadding, LauncherSettings.MIN_START_TOP_PADDING..LauncherSettings.MAX_START_TOP_PADDING) {
-        repository.setStartTopPadding(it)
-    }
+    PaddingSlider(
+        "Top",
+        settings.startTopPadding,
+        LauncherSettings.MIN_START_TOP_PADDING..LauncherSettings.MAX_START_TOP_PADDING,
+        LauncherSettings.DEFAULT_START_TOP_PADDING,
+    ) { repository.setStartTopPadding(it) }
     PaddingSlider(
         "Bottom",
         settings.startBottomPadding,
         LauncherSettings.MIN_START_BOTTOM_PADDING..LauncherSettings.MAX_START_BOTTOM_PADDING,
+        LauncherSettings.DEFAULT_START_BOTTOM_PADDING,
     ) { repository.setStartBottomPadding(it) }
     PaddingSlider(
         "Left",
         settings.startLeftPadding,
         LauncherSettings.MIN_START_SIDE_PADDING..LauncherSettings.MAX_START_SIDE_PADDING,
+        LauncherSettings.DEFAULT_START_LEFT_PADDING,
     ) { repository.setStartLeftPadding(it) }
     PaddingSlider(
         "Right",
         settings.startRightPadding,
         LauncherSettings.MIN_START_SIDE_PADDING..LauncherSettings.MAX_START_SIDE_PADDING,
+        LauncherSettings.DEFAULT_START_RIGHT_PADDING,
     ) { repository.setStartRightPadding(it) }
     Spacer(Modifier.height(10.dp))
     MetroToggle(
@@ -122,9 +127,9 @@ internal fun StartPage(settings: LauncherSettings, repository: SettingsRepositor
 
 /** A start screen padding slider: the label is "<side> padding", the value in dp. */
 @Composable
-private fun PaddingSlider(side: String, value: Int, range: IntRange, onSave: suspend (Int) -> Unit) {
+private fun PaddingSlider(side: String, value: Int, range: IntRange, defaultValue: Int, onSave: suspend (Int) -> Unit) {
     Spacer(Modifier.height(8.dp))
-    LabeledSlider("$side padding", value, range, { "$it dp" }, onCommit = onSave)
+    LabeledSlider("$side padding", value, range, { "$it dp" }, defaultValue = defaultValue, onCommit = onSave)
 }
 
 @Composable
@@ -146,11 +151,11 @@ internal fun AppListPage(settings: LauncherSettings, repository: SettingsReposit
     )
     if (settings.appListMostUsed) {
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UsedAppsMode.entries.forEach { mode ->
-                MetroChoice(mode.label, settings.appListUsedMode == mode, { scope.launch { repository.setAppListUsedMode(mode) } }, Modifier.weight(1f))
-            }
-        }
+        MetroChoiceGroup(
+            UsedAppsMode.entries.map { it to it.label },
+            settings.appListUsedMode,
+            { mode -> scope.launch { repository.setAppListUsedMode(mode) } },
+        )
         if (!usageGranted) {
             Spacer(Modifier.height(8.dp))
             MetroButton("turn on usage access", onClick = { UsageAccess.open(context) })
@@ -167,26 +172,20 @@ internal fun AppListPage(settings: LauncherSettings, repository: SettingsReposit
     Spacer(Modifier.height(10.dp))
     MetroText("Scrubber highlight", MetroType.body, modifier = Modifier.settingAnchor("scrubber_highlight"))
     Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ScrubberHighlight.entries.forEach { highlight ->
-            MetroChoice(
-                highlight.label,
-                settings.scrubberHighlight == highlight,
-                { scope.launch { repository.setScrubberHighlight(highlight) } },
-            )
-        }
-    }
-    Spacer(Modifier.height(10.dp))
-    MetroText("Highlight position", MetroType.body, modifier = Modifier.settingAnchor("highlight_position"))
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ScrubberHighlightPosition.entries.forEach { position ->
-            MetroChoice(
-                position.label,
-                settings.scrubberHighlightPosition == position,
-                { scope.launch { repository.setScrubberHighlightPosition(position) } },
-            )
-        }
+    MetroChoiceGroup(
+        ScrubberHighlight.entries.map { it to it.label },
+        settings.scrubberHighlight,
+        { highlight -> scope.launch { repository.setScrubberHighlight(highlight) } },
+    )
+    if (settings.scrubberHighlight != ScrubberHighlight.NONE) {
+        Spacer(Modifier.height(10.dp))
+        MetroText("Highlight position", MetroType.body, modifier = Modifier.settingAnchor("highlight_position"))
+        Spacer(Modifier.height(8.dp))
+        MetroChoiceGroup(
+            ScrubberHighlightPosition.entries.map { it to it.label },
+            settings.scrubberHighlightPosition,
+            { position -> scope.launch { repository.setScrubberHighlightPosition(position) } },
+        )
     }
     Spacer(Modifier.height(16.dp))
     LabeledSlider(
@@ -195,6 +194,7 @@ internal fun AppListPage(settings: LauncherSettings, repository: SettingsReposit
         LauncherSettings.MIN_SCRUBBER_POSITION..LauncherSettings.MAX_SCRUBBER_POSITION,
         { "$it%" },
         modifier = Modifier.settingAnchor("scrubber_position"),
+        defaultValue = LauncherSettings.DEFAULT_SCRUBBER_POSITION,
     ) { repository.setScrubberPosition(it) }
 }
 
@@ -260,7 +260,8 @@ internal fun TilesPage(settings: LauncherSettings, repository: SettingsRepositor
         description = if (settings.showNotificationContent) "Tiles flip to show the latest message" else "Counts only",
         modifier = Modifier.settingAnchor("message_text"),
     )
-    Spacer(Modifier.height(8.dp))
+
+    Section("calendar", anchor = "calendar")
     if (calendarAccess) {
         MetroText("Calendar tile shows your next appointment", MetroType.body)
     } else {
@@ -286,6 +287,8 @@ internal fun TilesPage(settings: LauncherSettings, repository: SettingsRepositor
     WeatherSettingsSection(settings, repository)
     PhotosSettingsSection()
     PeopleSettingsSection()
+    AssistantSettingsSection(settings, repository)
+    FeedTileSettings(settings, repository)
 }
 
 @Composable

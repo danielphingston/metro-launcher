@@ -42,18 +42,16 @@ internal fun SearchSettingsSection(
     repository: SettingsRepository,
     onOpenMetroPlus: () -> Unit = {},
     onOpenPage: (SettingsPage) -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
 
-    Row(Modifier.settingAnchor("search_engine"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SearchEngine.entries.forEach { engine ->
-            MetroChoice(
-                engine.label,
-                settings.searchEngine == engine,
-                { scope.launch { repository.setSearchEngine(engine) } },
-            )
-        }
-    }
+    io.github.danielphingston.metro.ui.components.MetroChoiceGroup(
+        SearchEngine.entries.map { it to it.label },
+        settings.searchEngine,
+        { engine -> scope.launch { repository.setSearchEngine(engine) } },
+        modifier = Modifier.settingAnchor("search_engine"),
+    )
 
     Spacer(Modifier.height(16.dp))
     LabeledSlider(
@@ -62,6 +60,7 @@ internal fun SearchSettingsSection(
         LauncherSettings.MIN_PULL_DISTANCE..LauncherSettings.MAX_PULL_DISTANCE,
         { "$it dp" },
         modifier = Modifier.settingAnchor("pull_distance"),
+        defaultValue = LauncherSettings.DEFAULT_PULL_DISTANCE,
     ) { repository.setPullDistance(it) }
     Spacer(Modifier.height(10.dp))
     MetroText(
@@ -82,5 +81,6 @@ internal fun SearchSettingsSection(
         onOpenSearchInApps = { onOpenPage(SettingsPage.SEARCH_IN_APPS) },
         onOpenKeywords = { onOpenPage(SettingsPage.SEARCH_KEYWORDS) },
         onOpenHelp = { onOpenPage(SettingsPage.SEARCH_HELP) },
+        onOpenAssistant = onOpenAssistant,
     )
 }

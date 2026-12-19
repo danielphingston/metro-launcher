@@ -24,11 +24,11 @@ import kotlinx.coroutines.launch
 internal fun TileColourSettingsSection(settings: LauncherSettings, repository: SettingsRepository) {
     val scope = rememberCoroutineScope()
     Section("tile colour", anchor = "tile_colour")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TileColourMode.entries.forEach { mode ->
-            MetroChoice(mode.label, settings.tileColourMode == mode, { scope.launch { repository.setTileColourMode(mode) } })
-        }
-    }
+    io.github.danielphingston.metro.ui.components.MetroChoiceGroup(
+        TileColourMode.entries.map { it to it.label },
+        settings.tileColourMode,
+        { mode -> scope.launch { repository.setTileColourMode(mode) } },
+    )
     Spacer(Modifier.height(8.dp))
     MetroText(
         "Tiles can also get their own colour: select a tile in edit mode and choose tile colour.",
@@ -42,5 +42,6 @@ internal fun TileColourSettingsSection(settings: LauncherSettings, repository: S
         settings.tileIconVividness,
         IconColor.MIN_VIVIDNESS..IconColor.MAX_VIVIDNESS,
         { "$it%" },
+        defaultValue = IconColor.DEFAULT_VIVIDNESS,
     ) { repository.setTileIconVividness(it) }
 }

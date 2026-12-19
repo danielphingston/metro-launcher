@@ -57,7 +57,7 @@ object PeopleTiles {
         if (PeopleSource.hasPermission(context)) {
             Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CONTACTS)
         } else {
-            Intent(context, SettingsActivity::class.java)
+            SettingsActivity.intent(context, io.github.danielphingston.metro.ui.settings.SettingsPage.TILES, anchor = "people")
         }
 }
 

@@ -1762,7 +1762,7 @@ private fun activateTile(
         TileContent.Assistant -> when {
             !quickUnlocked -> android.widget.Toast.makeText(context, "unlock to use", android.widget.Toast.LENGTH_SHORT).show()
             tile.app != null -> launcher.launch(tile.app, bounds)
-            else -> launcher.start(SettingsActivity.intent(context, SettingsPage.METRO_PLUS), bounds)
+            else -> launcher.start(SettingsActivity.intent(context, SettingsPage.TILES, anchor = "assistant"), bounds)
         }
         is TileContent.Folder -> state.toggleFolder(tile.spec.id)
         TileContent.Me -> MeTiles.activate(context, bounds, launcher)
