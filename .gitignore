@@ -8,4 +8,10 @@ captures/
 .kotlin/
 *.keystore
 *.jks
+# AI agent local state and worktrees
 .claude/worktrees/
+.claude/settings.local.json
+.claude/rules/pstack-models.md
+.cursor/rules/pstack-models.mdc
+.agents/pstack-models.md
+.worktrees/
