@@ -295,7 +295,7 @@ class FeedEditorTest {
         network(community("linux") to rss("a"), FeedAddress.lemmyUrl(Community("technology", "lemmy.world"), FeedAddress.LemmySort.TOP_DAY) to rss("b"))
         var saved: TileContent.Feed? = null
         editor { saved = it }
-        rule.onNodeWithText("Posts open in your browser. Choose a Lemmy app in settings, Metro Plus.").assertExists()
+        rule.onNodeWithText("Posts open in your browser. Choose a Lemmy app in settings, tiles.").assertExists()
         field().performTextInput("linux@lemmy.ml")
         rule.onNodeWithText("add").performClick()
         waitFor("!linux@lemmy.ml")
