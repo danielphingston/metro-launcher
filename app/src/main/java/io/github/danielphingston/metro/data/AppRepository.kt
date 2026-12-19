@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.Collator
 
+@androidx.compose.runtime.Immutable
 class AppInfo(
     val key: AppKey,
     val label: String,

@@ -81,6 +81,7 @@ import kotlin.math.roundToInt
  * [Motion.launchStyle] (the tapped one last) and then the app opens, or during the animation
  * when [Motion.openDuringAnimation] is on.
  */
+@androidx.compose.runtime.Stable
 class AppLauncher(
     private val view: View,
     private val viewModel: LauncherViewModel,

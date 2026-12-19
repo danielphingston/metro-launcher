@@ -47,8 +47,10 @@ class TabletScreenshotTest {
         val context = LocalContext.current
         val repository = remember { SettingsRepository(context) }
         MetroTheme(LauncherSettings()) {
-            Column(Modifier.fillMaxSize().background(Metro.colors.background).padding(start = 20.dp, end = 20.dp, top = 40.dp)) {
-                MetroText("start+theme", MetroType.pageTitle, maxLines = 1)
+            io.github.danielphingston.metro.ui.settings.SettingsPageFrame(
+                io.github.danielphingston.metro.ui.settings.SettingsPage.START,
+                androidx.compose.foundation.rememberScrollState(),
+            ) {
                 StartPage(LauncherSettings(), repository)
             }
         }

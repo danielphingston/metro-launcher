@@ -85,11 +85,30 @@ def manifest_classes(apk):
     pkg = re.search(r'package="([^"]+)"', out).group(1)
     names = []
     element = None
+    meta_name = None
+    meta_value = None
+
+    def flush_meta():
+        if meta_value == "androidx.startup" and meta_name and meta_name not in names:
+            names.append(meta_name)
+
     for line in out.splitlines():
         s = line.strip()
         m = re.match(r"E: (\S+)", s)
         if m:
+            if element == "meta-data":
+                flush_meta()
             element = m.group(1)
+            meta_name = None
+            meta_value = None
+            continue
+        if element == "meta-data":
+            mn = re.search(r'android:name\(0x01010003\)="([^"]+)"', s)
+            if mn:
+                meta_name = mn.group(1)
+            mv = re.search(r'android:value\(0x01010024\)="([^"]+)"', s)
+            if mv:
+                meta_value = mv.group(1)
             continue
         m = re.search(r'android:name\(0x01010003\)="([^"]+)"', s)
         if not m:
@@ -97,11 +116,8 @@ def manifest_classes(apk):
         value = m.group(1)
         if element in ("application", "activity", "service", "receiver", "provider"):
             names.append(value)
-    # androidx.startup lists initializers as <meta-data android:name="Class" android:value="androidx.startup"/>
-    for m in re.finditer(r'E: meta-data.*?android:name\(0x01010003\)="([^"]+)".*?android:value\(0x01010024\)="([^"]+)"',
-                         out, re.S):
-        if m.group(2) == "androidx.startup" and m.group(1) not in names:
-            names.append(m.group(1))
+    if element == "meta-data":
+        flush_meta()
     full = []
     for n in names:
         if n.startswith("."):

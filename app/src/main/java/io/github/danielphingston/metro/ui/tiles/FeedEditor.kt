@@ -293,12 +293,21 @@ internal fun FeedEditor(
                 Spacer(Modifier.height(16.dp))
                 MetroText(
                     when {
-                        lemmyApp == null || appName == null -> "Posts open in your browser. Choose a Lemmy app in settings, Metro Plus."
-                        notOpened.isEmpty() -> "Posts open in $appName (settings, Metro Plus)."
+                        lemmyApp == null || appName == null -> "Posts open in your browser. Choose a Lemmy app in settings, tiles."
+                        notOpened.isEmpty() -> "Posts open in $appName (settings, tiles)."
                         else -> "Posts open in $appName, except on ${notOpened.joinToString()}, which it doesn't list: those open in your browser."
                     },
                     MetroType.caption,
-                    color = colors.subtle,
+                    color = colors.accent,
+                    modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                        context.startActivity(
+                            io.github.danielphingston.metro.ui.settings.SettingsActivity.intent(
+                                context,
+                                io.github.danielphingston.metro.ui.settings.SettingsPage.TILES,
+                                anchor = "feed_tiles",
+                            ),
+                        )
+                    },
                 )
             }
             Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

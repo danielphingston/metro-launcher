@@ -23,12 +23,14 @@ import androidx.core.graphics.drawable.toBitmap
 import kotlin.math.roundToInt
 
 /** [isStandInForThemed]: the coloured icon shown because the themed one came out empty; never cached. */
+@androidx.compose.runtime.Immutable
 class TileIcon(val bitmap: ImageBitmap, val isMonochrome: Boolean, val isStandInForThemed: Boolean = false)
 
 /**
  * Renders app icons once and keeps them in memory, so scrolling and recomposition never
  * touch PackageManager. Monochrome ("themed") icon layers give the flat white Metro look.
  */
+@androidx.compose.runtime.Stable
 class IconCache(private val context: Context) {
     private val iconPacks = IconPacks(context)
 

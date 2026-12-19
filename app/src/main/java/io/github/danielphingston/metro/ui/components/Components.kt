@@ -265,6 +265,7 @@ fun LabeledSlider(
     range: IntRange,
     format: (Int) -> String,
     modifier: Modifier = Modifier,
+    defaultValue: Int? = null,
     onCommit: suspend (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -272,10 +273,24 @@ fun LabeledSlider(
     var dragged by remember { mutableStateOf<Float?>(null) }
     fun valueAt(fraction: Float) = range.first + (fraction * span).roundToInt()
     val fraction = dragged ?: ((value - range.first).toFloat() / span).coerceIn(0f, 1f)
+    val shown = valueAt(fraction)
     Column(modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             MetroText(label, MetroType.body, modifier = Modifier.weight(1f).padding(end = 12.dp))
-            MetroText(format(valueAt(fraction)), MetroType.body, color = Metro.colors.accent)
+            if (defaultValue != null && shown != defaultValue) {
+                MetroText(
+                    "reset",
+                    MetroType.caption,
+                    color = Metro.colors.subtle,
+                    modifier = Modifier
+                        .clickable(role = Role.Button) {
+                            dragged = null
+                            scope.launch { onCommit(defaultValue) }
+                        }
+                        .padding(end = 10.dp),
+                )
+            }
+            MetroText(format(shown), MetroType.body, color = Metro.colors.accent)
         }
         MetroSlider(
             value = fraction,

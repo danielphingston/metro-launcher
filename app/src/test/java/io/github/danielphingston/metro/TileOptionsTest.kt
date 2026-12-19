@@ -349,7 +349,7 @@ class TileOptionsTest {
             TileContent.Action("cats", ActionIcon.Glyph("web"), LaunchTarget.Web("https://example.com")) to look + surface,
             TileContent.Folder("games", listOf(app(2))) to setOf(TileOption.SHOW_NAME, TileOption.SHOW_ICON, TileOption.PHOTO) + surface + group,
             TileContent.Widget(1, "a/.W", 0) to surface,
-            TileContent.Weather to nameAndSurface,
+            TileContent.Weather to setOf(TileOption.SHOW_NAME, TileOption.WEATHER_LOCATION) + surface,
             TileContent.Photos to nameAndSurface,
             TileContent.People to nameAndSurface,
             TileContent.QuickSetting(QuickSettingKind.FLASHLIGHT) to nameAndSurface,

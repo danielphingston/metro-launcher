@@ -109,13 +109,16 @@ kotlin {
     }
 }
 
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_stability.conf"))
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.billing)
     // Overrides the outdated androidx.fragment (1.1.0) that Play Billing pulls in transitively.
     implementation(libs.androidx.fragment)

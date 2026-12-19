@@ -38,6 +38,7 @@ import io.github.danielphingston.metro.ui.theme.MetroType
 internal val MetroPlusContents = listOf(
     "quick settings tiles: flashlight, ringer, do not disturb and more",
     "an assistant tile with its latest reply",
+    "a tracking tile for parcels arriving today",
     "smart search: calculator, settings, timers, launcher actions",
     "layouts, each with its own tiles, wallpaper and settings",
     "gestures: double tap, two-finger swipes, sleep",
@@ -47,9 +48,7 @@ internal val MetroPlusContents = listOf(
 
 /**
  * The Metro Plus page: the one-time purchase (unlocked, a buy button with Play's price, or not on
- * sale yet) and its sections, "assistant", "smart search" and "gestures".
- * [onOpenSearchSettings] goes to the search page, where each smart search feature has its switch;
- * [onOpenGestureSettings] to the gestures page.
+ * sale yet) and shortcuts to its settings pages.
  */
 @Composable
 fun MetroPlusSettingsSection(
@@ -57,6 +56,7 @@ fun MetroPlusSettingsSection(
     repository: SettingsRepository,
     onOpenSearchSettings: () -> Unit = {},
     onOpenGestureSettings: () -> Unit = {},
+    onOpenTileSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val purchases = (context.applicationContext as MetroApplication).purchases
@@ -64,47 +64,39 @@ fun MetroPlusSettingsSection(
     val price by purchases.quickTilesPrice.collectAsState()
 
     Spacer(Modifier.height(12.dp))
-    MetroText("Metro Plus adds", MetroType.body)
-    Spacer(Modifier.height(4.dp))
-    MetroPlusContents.forEach { line ->
-        MetroText("·  $line", MetroType.caption, color = Metro.colors.subtle)
-    }
-    Spacer(Modifier.height(8.dp))
-    MetroText("A one-time purchase, no subscription.", MetroType.caption, color = Metro.colors.subtle)
-    Spacer(Modifier.height(12.dp))
     val activity = context.findActivity()
-    when {
-        unlocked -> MetroText("Unlocked", MetroType.body, color = Metro.colors.accent)
-        price != null && activity != null ->
+    if (unlocked) {
+        MetroText("Unlocked", MetroType.body, color = Metro.colors.accent)
+        Spacer(Modifier.height(4.dp))
+        MetroText(
+            "Thank you for supporting Metro. Quick settings, tracking, assistant, feeds, ink, smart search, layouts and gestures are all unlocked.",
+            MetroType.caption,
+            color = Metro.colors.subtle,
+        )
+    } else {
+        MetroText("Metro Plus adds", MetroType.body)
+        Spacer(Modifier.height(4.dp))
+        MetroPlusContents.forEach { line ->
+            MetroText("·  $line", MetroType.caption, color = Metro.colors.subtle)
+        }
+        Spacer(Modifier.height(8.dp))
+        MetroText("A one-time purchase, no subscription.", MetroType.caption, color = Metro.colors.subtle)
+        Spacer(Modifier.height(12.dp))
+        if (price != null && activity != null) {
             MetroButton("buy for $price", onClick = { purchases.buyQuickTiles(activity) })
-        else -> MetroText("Not available yet", MetroType.body, color = Metro.colors.subtle)
+        } else {
+            MetroText("Not available yet", MetroType.body, color = Metro.colors.subtle)
+        }
     }
 
-    Section("assistant", anchor = "assistant")
+    Section("tiles")
     MetroText(
-        "The assistant tile shows the latest reply of the app you pick (read from its notifications, " +
-            "on this phone only) and flips to the last question you asked from search. It follows the " +
-            "same choice as search's \"ask\" row.",
+        "Configure the assistant app, feed tiles (Lemmy app), weather, photos, people and calendar on the tiles page.",
         MetroType.caption,
         color = Metro.colors.subtle,
     )
     Spacer(Modifier.height(10.dp))
-    AssistantChoiceControl(settings, repository)
-    Spacer(Modifier.height(10.dp))
-    // Once its notification is gone the tile keeps the last reply, on this phone only; this wipes it.
-    val lastReply by (context.applicationContext as MetroApplication).assistantReply.reply.collectAsState()
-    MetroText(
-        "The tile keeps the last reply after its notification is gone. It is stored on this phone only " +
-            "and left out of backups.",
-        MetroType.caption,
-        color = Metro.colors.subtle,
-    )
-    Spacer(Modifier.height(8.dp))
-    if (lastReply != null) {
-        MetroButton("clear last reply", onClick = { (context.applicationContext as MetroApplication).assistantReply.clear() })
-    } else {
-        MetroText("No saved reply", MetroType.caption, color = Metro.colors.subtle)
-    }
+    MetroButton("tile settings", onClick = onOpenTileSettings)
 
     Section("smart search")
     MetroText(
@@ -127,8 +119,38 @@ fun MetroPlusSettingsSection(
     )
     Spacer(Modifier.height(10.dp))
     MetroButton("gesture settings", onClick = onOpenGestureSettings)
+}
 
-    FeedTileSettings(settings, repository)
+/** The "assistant" section on Settings > Tiles: shared assistant app and saved reply reset. */
+@Composable
+internal fun AssistantSettingsSection(settings: LauncherSettings, repository: SettingsRepository) {
+    val context = LocalContext.current
+    Section("assistant", anchor = "assistant")
+    MetroText(
+        "The assistant tile shows the latest reply of the app you pick (read from its notifications, " +
+            "on this phone only) and flips to the last question you asked from search. It follows the " +
+            "same choice as search's \"ask\" row.",
+        MetroType.caption,
+        color = Metro.colors.subtle,
+    )
+    Spacer(Modifier.height(10.dp))
+    AssistantChoiceControl(settings, repository)
+    Spacer(Modifier.height(10.dp))
+    // Once its notification is gone the tile keeps the last reply, on this phone only; this wipes it.
+    val app = context.applicationContext as? MetroApplication
+    val lastReply = app?.assistantReply?.reply?.collectAsState()?.value
+    MetroText(
+        "The tile keeps the last reply after its notification is gone. It is stored on this phone only " +
+            "and left out of backups.",
+        MetroType.caption,
+        color = Metro.colors.subtle,
+    )
+    Spacer(Modifier.height(8.dp))
+    if (lastReply != null && app != null) {
+        MetroButton("clear last reply", onClick = { app.assistantReply.clear() })
+    } else {
+        MetroText("No saved reply", MetroType.caption, color = Metro.colors.subtle)
+    }
 }
 
 /** The "feed tiles" section: which app Lemmy tiles open their posts in. */

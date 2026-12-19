@@ -253,6 +253,7 @@ object Backup {
         contents.ink.forEach { (id, bytes) -> app.ink.writeBytes(id, bytes) }
         app.ink.reloadAll()
         app.tiles.reloadFromStore() // Tiles are held in memory; show the restored layout and stop it being overwritten.
+        io.github.danielphingston.metro.live.weather.WeatherStore.clearForecast(context)
         if (restored.asMap().keys.any { it.name == "weather_latitude" }) {
             io.github.danielphingston.metro.live.weather.WeatherRefresh.onSettingsChanged(context)
         }

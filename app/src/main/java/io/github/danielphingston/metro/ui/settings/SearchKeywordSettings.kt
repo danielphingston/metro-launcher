@@ -89,7 +89,7 @@ internal fun SearchKeywordList(
             MetroText("no keyword matches “${filter.trim()}”", MetroType.caption, color = Metro.colors.subtle)
         }
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MetroButton("add keyword", onClick = { onEdit(KeywordEdit(null)) })
             MetroButton("reset to defaults", onClick = { scope.launch { repository.resetSearchKeywords() } })
         }
@@ -232,7 +232,7 @@ internal fun SearchKeywordEditor(
         Spacer(Modifier.height(20.dp))
         MetroText("ready-made", MetroType.caption, color = colors.subtle)
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WebsiteTemplate.presets.forEach { preset ->
                 MetroChoice(preset.name, template == preset.template, { siteName = preset.name; template = preset.template })
             }
@@ -258,7 +258,7 @@ internal fun SearchKeywordEditor(
     }
 
     Spacer(Modifier.height(24.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MetroButton(
             "save",
             onClick = { if (canSave && target != null) onSave(SearchKeyword(text.trim(), target, original?.enabled ?: true)) },

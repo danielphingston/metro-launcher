@@ -5,7 +5,6 @@ import io.github.danielphingston.metro.data.InkStore
 import io.github.danielphingston.metro.data.InkStroke
 import io.github.danielphingston.metro.data.metroDataStore
 import android.app.Application
-import androidx.work.Configuration
 import io.github.danielphingston.metro.data.AppRepository
 import io.github.danielphingston.metro.data.AssistantReplyStore
 import io.github.danielphingston.metro.data.LastAskedStore
@@ -37,11 +36,12 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Process-wide singletons. The launcher process is long-lived, so these are created once. */
-class MetroApplication : Application(), Configuration.Provider {
+class MetroApplication : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     lateinit var apps: AppRepository
@@ -49,6 +49,10 @@ class MetroApplication : Application(), Configuration.Provider {
     lateinit var icons: IconCache
         private set
     lateinit var settings: SettingsRepository
+        private set
+
+    /** Process-wide shared settings stream so collectors do not re-parse DataStore independently. */
+    lateinit var settingsState: kotlinx.coroutines.flow.StateFlow<io.github.danielphingston.metro.data.LauncherSettings>
         private set
     lateinit var tiles: TileRepository
         private set
@@ -116,11 +120,12 @@ class MetroApplication : Application(), Configuration.Provider {
         // First, so a crash anywhere below is recorded too.
         CrashLog.install(this)
         settings = SettingsRepository(this)
+        settingsState = settings.settings.stateIn(appScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, io.github.danielphingston.metro.data.LauncherSettings())
         searchHistory = SearchHistory(this)
         appUsage = AppUsage(AndroidUsageSource(this), PrefsUsageStore(this))
         purchases = Purchases(this, appScope)
         tiles = TileRepository(
-            this, appScope, settings.settings.map { it.columns }.distinctUntilChanged(),
+            this, appScope, settingsState.map { it.columns }.distinctUntilChanged(),
             onLoaded = { referenced, undecoded ->
                 // A restored backup replaced the layout the undo steps were taken from.
                 undo.clear()
@@ -165,13 +170,13 @@ class MetroApplication : Application(), Configuration.Provider {
         if (!NotificationAccess.isGranted(this)) assistantReply.clear()
         appScope.launch {
             // drop(1): the first value is the stored choice, not a change; a reply of another package is ignored anyway.
-            settings.settings.map { it.assistant }.distinctUntilChanged().drop(1).collect {
+            settingsState.map { it.assistant }.distinctUntilChanged().drop(1).collect {
                 assistantReply.clear()
                 lastAsked.clear()
             }
         }
         appScope.launch {
-            settings.settings.map { it.showNotificationContent }.distinctUntilChanged().collect {
+            settingsState.map { it.showNotificationContent }.distinctUntilChanged().collect {
                 if (!it) {
                     assistantReply.clear()
                     withContext(Dispatchers.IO) { parcels.forgetText() }
@@ -186,7 +191,7 @@ class MetroApplication : Application(), Configuration.Provider {
         }
         appScope.launch {
             // Lowering the number of remembered searches trims what is stored at once.
-            settings.settings.map { it.searchHistorySize }.distinctUntilChanged().collect { searchHistory.trimSearches(it) }
+            settingsState.map { it.searchHistorySize }.distinctUntilChanged().collect { searchHistory.trimSearches(it) }
         }
         appScope.launch {
             // Once per process, when the app list is first known: launch counts of uninstalled apps are dropped.
@@ -195,7 +200,7 @@ class MetroApplication : Application(), Configuration.Provider {
             withContext(Dispatchers.IO) { appUsage.prune(loaded.mapTo(HashSet()) { it.key.packageName }) }
         }
         appScope.launch {
-            settings.settings.map { it.iconPack }.distinctUntilChanged().collect { icons.iconPack = it }
+            settingsState.map { it.iconPack }.distinctUntilChanged().collect { icons.iconPack = it }
         }
     }
 
@@ -237,16 +242,6 @@ class MetroApplication : Application(), Configuration.Provider {
                 .flatMap { InkStore.referencedBy(it) }
         withContext(Dispatchers.IO) { ink.deleteAllBut(referenced, keepSince = System.currentTimeMillis() - 10 * 60_000L) }
     }
-
-    /**
-     * WorkManager (only the weather refresh uses it) starts on first use, not at every process
-     * start. If its database can't be opened it reports that to the handler below, which would
-     * otherwise be an uncaught exception on every start; the weather tile then just stops refreshing.
-     */
-    override val workManagerConfiguration: Configuration
-        get() = Configuration.Builder()
-            .setInitializationExceptionHandler { /* Nothing to do: weather refreshes are dropped. */ }
-            .build()
 
     /**
      * The launcher stays in memory while other apps run, so it gives its bitmap caches back as the

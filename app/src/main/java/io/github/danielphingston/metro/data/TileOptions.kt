@@ -141,6 +141,9 @@ enum class TileOption {
     /** The feed tile's address. */
     FEED_ADDRESS,
 
+    /** The weather tile's location shortcut into Settings > Tiles > Weather. */
+    WEATHER_LOCATION,
+
     /** A tool tile's own settings: a routine's name and times, a countdown's date, how many dice. */
     TOOL,
 
@@ -170,7 +173,8 @@ object TileOptions {
             is TileContent.Shortcut, is TileContent.Action -> options += LOOK
             is TileContent.Folder -> options += setOf(TileOption.SHOW_NAME, TileOption.SHOW_ICON, TileOption.PHOTO)
             is TileContent.Widget -> Unit
-            TileContent.Weather, TileContent.Photos, TileContent.People, is TileContent.QuickSetting,
+            TileContent.Weather -> options += setOf(TileOption.SHOW_NAME, TileOption.WEATHER_LOCATION)
+            TileContent.Photos, TileContent.People, is TileContent.QuickSetting,
             TileContent.Assistant, TileContent.Me, TileContent.Tracking, is TileContent.LayoutSwitch,
             -> options += TileOption.SHOW_NAME
             is TileContent.Feed -> options += setOf(TileOption.SHOW_NAME, TileOption.FEED_ADDRESS)

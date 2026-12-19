@@ -79,7 +79,10 @@ internal object SettingsIndex {
         e("app_list_most_used", "your apps on top", SettingsPage.APP_LIST, "most used", "recent", "frequent", "usage access", "app drawer"),
         e("plain_icons", "plain icons in app list", SettingsPage.APP_LIST, "icon background", "square", "app drawer"),
         e("scrubber_highlight", "scrubber highlight", SettingsPage.APP_LIST, "alphabet", "letter", "circle"),
-        e("highlight_position", "highlight position", SettingsPage.APP_LIST, "alphabet", "letter"),
+        SettingEntry(
+            "highlight_position", "highlight position", SettingsPage.APP_LIST, listOf("alphabet", "letter"),
+            alwaysShown = false, shownWhen = { it.scrubberHighlight != io.github.danielphingston.metro.data.ScrubberHighlight.NONE },
+        ),
         e("scrubber_position", "scrubber position", SettingsPage.APP_LIST, "alphabet", "height"),
         // search
         e("search_engine", "search engine", SettingsPage.SEARCH, "google", "web", "duckduckgo", "bing"),
@@ -106,13 +109,14 @@ internal object SettingsIndex {
         // tiles
         e("live_tiles", "live tiles", SettingsPage.TILES, "notifications", "notification access", "badges", "counts"),
         e("message_text", "show message text on tiles", SettingsPage.TILES, "preview", "privacy", "notification text"),
-        e("weather", "weather", SettingsPage.TILES, "location", "city", "temperature", "fahrenheit", "celsius"),
+        e("calendar", "calendar", SettingsPage.TILES, "appointments", "events", "schedule"),
+        e("weather", "weather", SettingsPage.TILES, "location", "city", "temperature", "fahrenheit", "celsius", "weather app"),
         e("photos", "photos", SettingsPage.TILES, "gallery", "pictures", "slideshow"),
         e("people", "people", SettingsPage.TILES, "contacts", "faces"),
+        e("assistant", "assistant", SettingsPage.TILES, "ai", "chatgpt", "gemini", "claude", "ask"),
+        e("feed_tiles", "feed tiles", SettingsPage.TILES, "rss", "lemmy", "news"),
         // metro plus
         e(null, "metro plus", SettingsPage.METRO_PLUS, "buy", "unlock", "purchase", "pro", "premium"),
-        e("assistant", "assistant", SettingsPage.METRO_PLUS, "ai", "chatgpt", "gemini", "claude", "ask"),
-        e("feed_tiles", "feed tiles", SettingsPage.METRO_PLUS, "rss", "lemmy", "news"),
         e(null, "gestures", SettingsPage.GESTURES, "double tap", "two finger", "swipe", "pinch", "sleep", "lock screen"),
         // backup
         e("backup_export", "export backup", SettingsPage.BACKUP, "save", "google drive", "file", "copy settings"),

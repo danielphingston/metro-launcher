@@ -63,6 +63,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** What a live tile shows, derived from the app it represents. */
+@Immutable
 sealed interface LiveContent {
     data class Clock(val state: ClockState, val is24Hour: Boolean) : LiveContent
     data class Calendar(val now: Long, val events: List<CalendarEvent>, val is24Hour: Boolean) : LiveContent
@@ -146,6 +147,9 @@ fun FlipCard(
         animationSpec = tween(durationMillis = LocalMotion.current.duration(650), easing = FastOutSlowInEasing),
         label = "tileFlip",
     )
+    // Only the half-turn crossing swaps faces: reading rotation inside derivedStateOf and
+    // graphicsLayer keeps animation frames in the draw phase instead of recomposing every frame.
+    val showingBack by remember { androidx.compose.runtime.derivedStateOf { rotation > 90f } }
     Box(
         modifier
             .fillMaxSize()
@@ -156,7 +160,7 @@ fun FlipCard(
             }
             .then(if (background.isSpecified) Modifier.background(background) else Modifier.tileSurface()),
     ) {
-        if (rotation <= 90f) {
+        if (!showingBack) {
             front()
         } else {
             // Counter-rotate so the back face isn't drawn mirrored.

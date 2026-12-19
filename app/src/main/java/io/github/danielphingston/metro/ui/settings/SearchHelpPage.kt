@@ -49,19 +49,11 @@ internal fun SearchHelpPageHost(settings: LauncherSettings, onOpenMetroPlus: () 
 internal fun SearchHelpPage(settings: LauncherSettings, unlocked: Boolean, onUnlock: () -> Unit) {
     Spacer(Modifier.height(16.dp))
     if (!unlocked) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-            LockGlyph(Metro.colors.subtle, Modifier.padding(top = 4.dp).size(width = 20.dp, height = 22.dp))
-            Column(Modifier.weight(1f)) {
-                MetroText("a Metro Plus feature", MetroType.body)
-                MetroText(
-                    "These work once Metro Plus is unlocked, a one-time purchase. Until then search finds apps and the web.",
-                    MetroType.caption,
-                    color = Metro.colors.subtle,
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        MetroButton("unlock with Metro Plus", onClick = onUnlock)
+        PlusGateBanner(
+            "These work once Metro Plus is unlocked, a one-time purchase. Until then search finds apps and the web.",
+            onOpenMetroPlus = onUnlock,
+            topSpace = 0.dp,
+        )
         Spacer(Modifier.height(8.dp))
     } else {
         MetroText(

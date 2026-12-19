@@ -66,6 +66,7 @@ internal fun SmartSearchSection(
     onOpenSearchInApps: () -> Unit = {},
     onOpenKeywords: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -78,11 +79,12 @@ internal fun SmartSearchSection(
             MetroType.caption,
             color = Metro.colors.subtle,
         )
+        Spacer(Modifier.height(12.dp))
+        MetroButton("unlock with Metro Plus", onClick = onUnlock)
+        Spacer(Modifier.height(8.dp))
         SummaryRow("what can I type?", onOpenHelp, indent = 0.dp)
         SmartFeature.entries.forEach { LockedFeatureRow(it.title, it.description) }
         LockedFeatureRow("smarter app matching", "initials such as yt, small typos, matches inside words", free = true)
-        Spacer(Modifier.height(12.dp))
-        MetroButton("unlock with Metro Plus", onClick = onUnlock)
         return
     }
 
@@ -120,9 +122,11 @@ internal fun SmartSearchSection(
                 LauncherSettings.MIN_SEARCH_HISTORY..LauncherSettings.MAX_SEARCH_HISTORY,
                 { "$it" },
                 Modifier.padding(start = 20.dp, bottom = 8.dp),
+                defaultValue = LauncherSettings.DEFAULT_SEARCH_HISTORY,
             ) { repository.setSearchHistorySize(it) }
         }
         if (feature == SmartFeature.SEARCH_KEYWORDS && on) SummaryRow(keywordsSummary(settings), onOpenKeywords)
+        if (feature == SmartFeature.ASK_ASSISTANT && on && !assistantReady) SummaryRow("choose assistant app", onOpenAssistant)
     }
     Spacer(Modifier.height(4.dp))
     MetroText(
@@ -169,7 +173,7 @@ internal fun featureNote(feature: SmartFeature, isDefaultHome: Boolean, assistan
     feature == SmartFeature.WHATSAPP && !isDefaultHome ->
         "needs Metro as the default home app: Android only lets the home app read other apps' shortcuts"
     feature == SmartFeature.ASK_ASSISTANT && !assistantReady ->
-        "choose an assistant app in the Metro Plus page first"
+        "choose an assistant app in tiles settings first"
     else -> null
 }
 

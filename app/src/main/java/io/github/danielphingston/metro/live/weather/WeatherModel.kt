@@ -47,9 +47,11 @@ data class WeatherPlace(val name: String, val detail: String, val latitude: Doub
 }
 
 /** One day of the daily forecast; [date] is the place's local date. */
+@androidx.compose.runtime.Immutable
 data class DayForecast(val date: LocalDate, val condition: WeatherCondition, val high: Int, val low: Int)
 
 /** Current conditions plus [days], starting with today. Temperatures are in the unit that was requested. */
+@androidx.compose.runtime.Immutable
 data class Forecast(
     val temperature: Int,
     val condition: WeatherCondition,

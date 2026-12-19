@@ -38,8 +38,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -89,10 +91,17 @@ import io.github.danielphingston.metro.ui.tiles.WeatherSettingsSection
 import kotlinx.coroutines.launch
 
 class SettingsActivity : ComponentActivity() {
+    private var launchRequest by mutableStateOf(0)
+    private var requestedPage by mutableStateOf<SettingsPage?>(null)
+    private var requestedAnchor by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repository = (application as MetroApplication).settings
         val initialPage = SettingsPage.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_PAGE) }
+        val initialAnchor = intent.getStringExtra(EXTRA_ANCHOR)
+        requestedPage = initialPage
+        requestedAnchor = initialAnchor
         // Opened from the app drawer before setup has run (the usual first open, before Metro is
         // home): setup opens instead, on the launcher, and this screen never shows.
         val fromDrawer = savedInstanceState == null && initialPage == null &&
@@ -125,17 +134,39 @@ class SettingsActivity : ComponentActivity() {
                     applySystemBars(darkIcons = !colors.isDark)
                     window.setBackgroundDrawable(ColorDrawable(colors.background.toArgb()))
                 }
-                SettingsScreen(current, repository, initialPage)
+                SettingsScreen(
+                    current,
+                    repository,
+                    initialPage = requestedPage,
+                    initialAnchor = requestedAnchor,
+                    launchRequest = launchRequest,
+                )
             }
         }
     }
 
-    internal companion object {
-        private const val EXTRA_PAGE = "page"
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        requestedPage = SettingsPage.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_PAGE) }
+        requestedAnchor = intent.getStringExtra(EXTRA_ANCHOR)
+        launchRequest++
+    }
 
-        /** Opens settings on [page] (the menu when null), e.g. so a tile that needs a choice can take the user to it. */
-        fun intent(context: android.content.Context, page: SettingsPage? = null): android.content.Intent =
-            android.content.Intent(context, SettingsActivity::class.java).apply { page?.let { putExtra(EXTRA_PAGE, it.name) } }
+    internal companion object {
+        internal const val EXTRA_PAGE = "page"
+        internal const val EXTRA_ANCHOR = "anchor"
+
+        /** Opens settings on [page] (the menu when null), optionally scrolling to [anchor]. */
+        fun intent(
+            context: android.content.Context,
+            page: SettingsPage? = null,
+            anchor: String? = null,
+        ): android.content.Intent =
+            android.content.Intent(context, SettingsActivity::class.java).apply {
+                page?.let { putExtra(EXTRA_PAGE, it.name) }
+                anchor?.let { putExtra(EXTRA_ANCHOR, it) }
+            }
     }
 }
 
@@ -162,8 +193,8 @@ internal enum class SettingsPage(val title: String, val summary: String, val par
     SEARCH("search", "search engine, pull distance, smart search"),
     APPEARANCE("appearance", "theme, accent colour, themed icons, icon pack"),
     ANIMATIONS("animations", "launch animation, speed, tilt, live tile flips"),
-    TILES("tiles", "weather, photos, people, calendar, notifications"),
-    METRO_PLUS("metro plus", "quick settings tiles, assistant, smart search, layouts, gestures"),
+    TILES("tiles", "weather, photos, people, calendar, assistant, feeds, notifications"),
+    METRO_PLUS("metro plus", "quick settings tiles, tracking, smart search, layouts, gestures, ink"),
     GESTURES("gestures", "double tap, two-finger swipes, sleep", plus = true),
     BACKUP("backup", "export to a file or Google Drive, restore"),
     ABOUT("about", "default home app, battery, setup, crash log, version"),
@@ -186,20 +217,56 @@ internal enum class SettingsPage(val title: String, val summary: String, val par
     }
 }
 
+private val SETTINGS_MAX_WIDTH = 600.dp
+
 @Composable
 internal fun SettingsScreen(
     settings: LauncherSettings,
     repository: SettingsRepository,
     initialPage: SettingsPage? = null,
+    initialAnchor: String? = null,
+    launchRequest: Int = 0,
 ) {
     val colors = Metro.colors
-    var page by rememberSaveable { mutableStateOf(initialPage?.name) }
-    // The setting a search result asked for; its page scrolls to it and clears it (see settingAnchor).
+    val scope = rememberCoroutineScope()
+    var backStack by rememberSaveable { mutableStateOf(listOfNotNull(initialPage?.name)) }
+    val page = backStack.lastOrNull()
+    // The setting a search result or deep link asked for; its page scrolls to it and clears it (see settingAnchor).
     val target = remember { SettingTarget() }
     val menuScroll = rememberScrollState()
     val pageScrolls = SettingsPage.entries.associateWith { rememberScrollState() }
-    // A sub page goes back to its parent page, any other page to the menu.
-    BackHandler(enabled = page != null) { page = SettingsPage.entries.firstOrNull { it.name == page }?.parent?.name }
+
+    LaunchedEffect(launchRequest) {
+        if (launchRequest == 0) {
+            if (initialAnchor != null) target.anchor = initialAnchor
+        } else {
+            backStack = listOfNotNull(initialPage?.name)
+            target.anchor = initialAnchor
+            if (initialAnchor == null && initialPage != null) {
+                pageScrolls.getValue(initialPage).scrollTo(0)
+            }
+        }
+    }
+
+    fun openPage(dest: SettingsPage, anchor: String? = null) {
+        target.anchor = anchor
+        if (anchor == null) {
+            scope.launch { pageScrolls.getValue(dest).scrollTo(0) }
+        }
+        if (backStack.lastOrNull() != dest.name) {
+            backStack = backStack + dest.name
+        }
+    }
+
+    // Back pops the navigation stack; if deep-linked directly to a sub-page, falls back to its parent.
+    BackHandler(enabled = backStack.isNotEmpty()) {
+        if (backStack.size > 1) {
+            backStack = backStack.dropLast(1)
+        } else {
+            val current = SettingsPage.entries.firstOrNull { it.name == backStack.lastOrNull() }
+            backStack = listOfNotNull(current?.parent?.name)
+        }
+    }
 
     CompositionLocalProvider(LocalSettingTarget provides target) {
         AnimatedContent(
@@ -213,45 +280,44 @@ internal fun SettingsScreen(
                 SettingsMenu(
                     menuScroll,
                     settings,
-                    onOpen = { page = it.name },
-                    onFind = { entry ->
-                        target.anchor = entry.anchor
-                        page = entry.page.name
-                    },
+                    onOpen = { openPage(it) },
+                    onFind = { entry -> openPage(entry.page, anchor = entry.anchor) },
                 )
             } else {
                 SettingsPageFrame(current, pageScrolls.getValue(current)) {
                     when (current) {
-                        SettingsPage.START -> StartPage(settings, repository, onOpenPage = { page = it.name })
+                        SettingsPage.START -> StartPage(settings, repository, onOpenPage = { openPage(it) })
                         SettingsPage.APP_LIST -> AppListPage(settings, repository)
                         SettingsPage.SEARCH -> SearchSettingsSection(
                             settings, repository,
-                            onOpenMetroPlus = { page = SettingsPage.METRO_PLUS.name },
-                            onOpenPage = { page = it.name },
+                            onOpenMetroPlus = { openPage(SettingsPage.METRO_PLUS) },
+                            onOpenPage = { openPage(it) },
+                            onOpenAssistant = { openPage(SettingsPage.TILES, anchor = "assistant") },
                         )
-                        SettingsPage.SEARCH_IN_APPS -> SearchInAppsPageHost(settings, repository, onOpenMetroPlus = { page = SettingsPage.METRO_PLUS.name })
-                        SettingsPage.SEARCH_KEYWORDS -> SearchKeywordsPageHost(settings, repository, onOpenMetroPlus = { page = SettingsPage.METRO_PLUS.name })
-                        SettingsPage.SEARCH_HELP -> SearchHelpPageHost(settings, onOpenMetroPlus = { page = SettingsPage.METRO_PLUS.name })
+                        SettingsPage.SEARCH_IN_APPS -> SearchInAppsPageHost(settings, repository, onOpenMetroPlus = { openPage(SettingsPage.METRO_PLUS) })
+                        SettingsPage.SEARCH_KEYWORDS -> SearchKeywordsPageHost(settings, repository, onOpenMetroPlus = { openPage(SettingsPage.METRO_PLUS) })
+                        SettingsPage.SEARCH_HELP -> SearchHelpPageHost(settings, onOpenMetroPlus = { openPage(SettingsPage.METRO_PLUS) })
                         SettingsPage.APPEARANCE -> AppearancePage(settings, repository)
                         SettingsPage.ANIMATIONS -> AnimationsPage(settings, repository)
                         SettingsPage.TILES -> TilesPage(settings, repository)
                         SettingsPage.METRO_PLUS -> MetroPlusSettingsSection(
                             settings, repository,
-                            onOpenSearchSettings = { page = SettingsPage.SEARCH.name },
-                            onOpenGestureSettings = { page = SettingsPage.GESTURES.name },
+                            onOpenSearchSettings = { openPage(SettingsPage.SEARCH) },
+                            onOpenGestureSettings = { openPage(SettingsPage.GESTURES) },
+                            onOpenTileSettings = { openPage(SettingsPage.TILES) },
                         )
                         SettingsPage.BACKUP -> BackupSettingsSection()
                         SettingsPage.ABOUT -> AboutPage()
                         SettingsPage.GESTURES -> PlusGate(
                             "Double tap, two-finger swipes and a pinch on the start screen can open search, the app list, an app, " +
                                 "the notification shade or turn the screen off, once Metro Plus is unlocked, a one-time purchase.",
-                            onOpenMetroPlus = { page = SettingsPage.METRO_PLUS.name },
+                            onOpenMetroPlus = { openPage(SettingsPage.METRO_PLUS) },
                         ) { GesturesPage(settings, repository) }
                         SettingsPage.LAYOUTS -> PlusGate(
                             "Keep more than one start screen, such as work and weekend, each with its own tiles, wallpaper and " +
                                 "settings, and switch between them with a tile, from search or from a routine, once Metro Plus is " +
                                 "unlocked, a one-time purchase.",
-                            onOpenMetroPlus = { page = SettingsPage.METRO_PLUS.name },
+                            onOpenMetroPlus = { openPage(SettingsPage.METRO_PLUS) },
                         ) { LayoutsPage() }
                     }
                 }
@@ -271,63 +337,73 @@ private fun SettingsMenu(
     var query by rememberSaveable { mutableStateOf("") }
     // Back clears a search before it leaves settings.
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(scroll)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-    ) {
-        MetroText("METRO LAUNCHER", MetroType.appName, color = colors.subtle)
-        MetroText("settings", MetroType.pageTitle, maxLines = 1)
-        Spacer(Modifier.height(12.dp))
-        SearchField(query, { query = it }, placeholder = "search settings", modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(12.dp))
-        if (query.isNotBlank()) {
-            SettingsSearchResults(query, settings, onFind)
-            Spacer(Modifier.height(24.dp))
-            return@Column
-        }
-        // While Metro isn't the home app the ask comes first; the system request goes up only on a tap.
-        DefaultHomeSection(
-            "set as default home app",
-            header = { MetroText("default home app", MetroType.sectionTitle.copy(fontSize = 30.sp), maxLines = 1) },
-            footer = { Spacer(Modifier.height(20.dp)) },
-        )
-        val app = LocalContext.current.applicationContext as? MetroApplication
-        val unlocked = app?.purchases?.quickTilesUnlocked?.collectAsState()?.value ?: true
-        SettingsPage.menu.forEach { entry ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .metroTilt()
-                    .clickable(role = Role.Button) { onOpen(entry) }
-                    .padding(vertical = 10.dp),
-            ) {
-                MetroText(entry.title, MetroType.sectionTitle.copy(fontSize = 30.sp), maxLines = 1)
-                MetroText(entry.menuSummary(unlocked), MetroType.caption, color = colors.subtle, maxLines = 3)
+    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(scroll)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.fillMaxWidth().widthIn(max = SETTINGS_MAX_WIDTH)) {
+                MetroText("METRO LAUNCHER", MetroType.appName, color = colors.subtle)
+                MetroText("settings", MetroType.pageTitle, maxLines = 2)
+                Spacer(Modifier.height(12.dp))
+                SearchField(query, { query = it }, placeholder = "search settings", modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                if (query.isNotBlank()) {
+                    SettingsSearchResults(query, settings, onFind)
+                    Spacer(Modifier.height(24.dp))
+                    return@Column
+                }
+                // While Metro isn't the home app the ask comes first; the system request goes up only on a tap.
+                DefaultHomeSection(
+                    "set as default home app",
+                    header = { MetroText("default home app", MetroType.sectionTitle.copy(fontSize = 30.sp), maxLines = 2) },
+                    footer = { Spacer(Modifier.height(20.dp)) },
+                )
+                val app = LocalContext.current.applicationContext as? MetroApplication
+                val unlocked = app?.purchases?.quickTilesUnlocked?.collectAsState()?.value ?: true
+                SettingsPage.menu.forEach { entry ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .metroTilt()
+                            .clickable(role = Role.Button) { onOpen(entry) }
+                            .padding(vertical = 10.dp),
+                    ) {
+                        MetroText(entry.title, MetroType.sectionTitle.copy(fontSize = 30.sp), maxLines = 2)
+                        MetroText(entry.menuSummary(unlocked), MetroType.caption, color = colors.subtle, maxLines = 3)
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
             }
         }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
 internal fun SettingsPageFrame(page: SettingsPage, scroll: ScrollState, content: @Composable ColumnScope.() -> Unit) {
     val colors = Metro.colors
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(scroll)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-    ) {
-        MetroText("METRO SETTINGS", MetroType.appName, color = colors.subtle)
-        MetroText(page.title, MetroType.pageTitle.copy(fontSize = if (page.title.length > 12) 34.sp else 46.sp), maxLines = 1)
-        content()
-        Spacer(Modifier.height(24.dp))
+    Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(scroll)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.fillMaxWidth().widthIn(max = SETTINGS_MAX_WIDTH)) {
+                MetroText("METRO SETTINGS", MetroType.appName, color = colors.subtle)
+                MetroText(page.title, MetroType.pageTitle.copy(fontSize = if (page.title.length > 12) 34.sp else 46.sp), maxLines = 2)
+                content()
+                Spacer(Modifier.height(24.dp))
+            }
+        }
     }
 }
 
@@ -346,7 +422,10 @@ internal fun Section(title: String, anchor: String? = null) {
 @Composable
 internal fun AccentGrid(selectedAccent: Int, onPick: (Int) -> Unit) {
     val colors = Metro.colors
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.fillMaxWidth().widthIn(max = 360.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         MetroAccents.chunked(5).forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 line.forEach { (name, color) ->

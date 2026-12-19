@@ -87,6 +87,7 @@ internal fun TileCustomise(
     onChooseIconPack: () -> Unit,
     onWidgetSettings: (() -> Unit)?,
     onFeedAddress: () -> Unit = {},
+    onWeatherLocation: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -142,6 +143,7 @@ internal fun TileCustomise(
         onTransparency = { percent -> viewModel.updateTile(id, StartEdit.TRANSPARENCY) { TileOptions.withTransparency(it, percent) } },
         onWidgetSettings = onWidgetSettings,
         onFeedAddress = onFeedAddress,
+        onWeatherLocation = onWeatherLocation,
         onDismiss = onDismiss,
         tool = if (TileOption.TOOL in options) {
             {
@@ -180,6 +182,7 @@ internal fun TileCustomiseSheet(
     onTransparency: (Int?) -> Unit,
     onWidgetSettings: (() -> Unit)?,
     onFeedAddress: () -> Unit = {},
+    onWeatherLocation: () -> Unit = {},
     onDismiss: () -> Unit,
     /** A tool tile's own settings, shown first; see [ToolSettings]. */
     tool: (@Composable () -> Unit)? = null,
@@ -202,7 +205,7 @@ internal fun TileCustomiseSheet(
         ) {
             MetroText("CUSTOMISE", MetroType.appName, color = Metro.colors.subtle)
             tool?.invoke()
-            CustomiseSections(spec, options, startTransparency, onShowName, onShowIcon, onIconSource, onPhoto, onBackground, onColour, onTransparency, onWidgetSettings, onFeedAddress)
+            CustomiseSections(spec, options, startTransparency, onShowName, onShowIcon, onIconSource, onPhoto, onBackground, onColour, onTransparency, onWidgetSettings, onFeedAddress, onWeatherLocation)
         }
     }
 }
@@ -228,6 +231,7 @@ private fun CustomiseSections(
     onTransparency: (Int?) -> Unit,
     onWidgetSettings: (() -> Unit)?,
     onFeedAddress: () -> Unit,
+    onWeatherLocation: () -> Unit,
 ) {
     val look = spec.look
     val folder = spec.content is TileContent.Folder
@@ -236,6 +240,12 @@ private fun CustomiseSections(
         SheetSection("feed")
         MetroText(feed.urls.joinToString("\n", transform = FeedAddress::shown), MetroType.body, maxLines = 4, modifier = Modifier.padding(bottom = 8.dp))
         MetroButton("change feeds…", onFeedAddress)
+    }
+    if (TileOption.WEATHER_LOCATION in options) {
+        SheetSection("weather")
+        val place = io.github.danielphingston.metro.live.weather.WeatherStore.latest?.place
+        MetroText(place?.shownName ?: "No location set", MetroType.body, maxLines = 1, modifier = Modifier.padding(bottom = 8.dp))
+        MetroButton("change location…", onWeatherLocation)
     }
     if (TileOption.SHOW_NAME in options || hasLook) {
         SheetSection("content")
